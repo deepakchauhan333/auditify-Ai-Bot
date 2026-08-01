@@ -1,0 +1,245 @@
+{
+  "LOW_READABILITY": {
+    "severity": "low",
+    "category": "content",
+    "effort": "medium",
+    "impact": "Dense prose that most readers will not finish.",
+    "title": "Text is hard to read",
+    "why": "The Flesch reading-ease score for this page is low, which comes from long sentences and long words. Readers who bounce back to the results page tell the search engine the page did not answer the query, whatever the content actually contained.",
+    "cause": "Long sentences with multiple clauses, and vocabulary chosen for precision over clarity.",
+    "fix": "Shorten sentences and replace long words where a short one works.",
+    "how": [
+      "Split sentences over roughly 25 words — most contain two ideas that can stand apart.",
+      "Prefer the shorter word where the meaning is identical: 'use' over 'utilise', 'help' over 'facilitate'.",
+      "Break long paragraphs and add subheadings; the score partly reflects structure.",
+      "This is measured on English prose only — the check does not run on other scripts, and it should not be treated as a rule for technical reference material.",
+      "Re-scan and confirm the score rises."
+    ],
+    "verify": "Read a paragraph aloud. Where you run out of breath, there is a sentence to split.",
+    "searchQuery": "flesch reading ease score improve readability sentence length"
+  },
+  "LONG_SENTENCES": {
+    "severity": "low",
+    "category": "content",
+    "effort": "low",
+    "impact": "Sentences long enough that the reader loses the thread before the end.",
+    "title": "Several very long sentences",
+    "why": "Past about 30 words a reader has to hold too many clauses at once, and the meaning gets lost even when every word is correct. It also makes the passage harder to quote — an AI assistant extracting a citation has nothing clean to take.",
+    "cause": "Clauses joined with commas and 'and' rather than being separated into their own sentences.",
+    "fix": "Split the longest sentences.",
+    "how": [
+      "Find the sentences flagged in the evidence and locate the first natural break.",
+      "Split at that point. Two clear sentences almost always beat one comprehensive one.",
+      "Watch for lists buried inside prose — those usually want to be actual list markup.",
+      "Re-scan and confirm the count drops."
+    ],
+    "verify": "Search the copy for sentences with three or more commas.",
+    "searchQuery": "sentence length readability writing clear web copy"
+  },
+  "PLACEHOLDER_TEXT": {
+    "severity": "high",
+    "category": "content",
+    "effort": "low",
+    "impact": "Placeholder text is live and indexable on a public page.",
+    "title": "Placeholder or filler text on the page",
+    "why": "Lorem ipsum, 'coming soon' or a leftover TODO on a published page tells a visitor the page is unfinished and gives a search engine nothing to index. It is also the kind of thing that gets screenshotted.",
+    "cause": "A template published before its content was written, or a section nobody filled in.",
+    "fix": "Replace the placeholder with real content, or unpublish the page.",
+    "how": [
+      "Find the passage quoted in the evidence.",
+      "Write the real content, or remove the section.",
+      "If the page is not ready, unpublish it or set noindex until it is — a thin published page is worse than no page.",
+      "Search the rest of the site for the same phrase; placeholders rarely occur once.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -s <url> | grep -i 'lorem ipsum'",
+    "searchQuery": "lorem ipsum placeholder text on live site indexed"
+  },
+  "NO_H2": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "A long page with no internal structure for readers or crawlers to navigate.",
+    "title": "Long page with no H2 headings",
+    "why": "Headings are how both a reader scanning the page and a search engine extracting sections understand the structure. A long page with only an H1 is one undifferentiated block — and featured snippets and AI answers are usually drawn from a heading plus the passage under it.",
+    "cause": "Content written as continuous prose, or headings styled with CSS on a div rather than marked up as headings.",
+    "fix": "Add H2 headings for the page's main sections.",
+    "how": [
+      "Identify the natural sections — each answers a different question.",
+      "Give each an H2 that states what that section covers.",
+      "If headings already exist visually, check whether they are divs with heading-like styling; make them real heading elements.",
+      "Keep the hierarchy in order: H2 under H1, H3 under H2, no skipping.",
+      "Re-scan and confirm."
+    ],
+    "verify": "In devtools console: `[...document.querySelectorAll('h1,h2,h3')].map(h=>h.tagName+' '+h.textContent.trim())`",
+    "searchQuery": "heading structure h2 sections featured snippet passage ranking"
+  },
+  "EMPTY_HEADING": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "A heading announced with nothing after it, and a gap in the document outline.",
+    "title": "Empty heading elements",
+    "why": "An empty heading still appears in the accessibility tree, so a screen reader announces a heading and then reads nothing. It also breaks the outline that crawlers build from the heading hierarchy.",
+    "cause": "A heading used purely for spacing or as a styling hook, or one whose dynamic content failed to render.",
+    "fix": "Fill the heading or remove the element.",
+    "how": [
+      "Find the empty heading in devtools.",
+      "If it exists for spacing, delete it and use CSS margin.",
+      "If it exists as a styling hook, use a div with a class.",
+      "If its content is dynamic, make sure the fallback is not an empty string.",
+      "Re-scan and confirm."
+    ],
+    "verify": "In devtools console: `[...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(h=>!h.textContent.trim())`",
+    "searchQuery": "empty heading element accessibility screen reader outline"
+  },
+  "META_DESC_LENGTH": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "The snippet is truncated, or too short to say anything persuasive.",
+    "title": "Meta description outside the useful length",
+    "why": "Google truncates descriptions around 155–160 characters, so anything past that is cut mid-sentence. Much shorter than about 50 and there is not enough room to give a reason to click — and Google is more likely to replace it with text it picks from the page.",
+    "cause": "Descriptions generated from an excerpt, or written without a length target.",
+    "fix": "Rewrite to roughly 120–155 characters.",
+    "how": [
+      "Aim for 120–155 characters — long enough to be useful, short enough to survive truncation.",
+      "Front-load the differentiator; the end may be cut.",
+      "Write it as a reason to click, not a summary. It has no ranking effect, only a click-through one.",
+      "Make each one unique across the site; duplicates get rewritten by Google.",
+      "Re-scan and confirm the length."
+    ],
+    "verify": "In devtools console: `document.querySelector('meta[name=description]').content.length`",
+    "searchQuery": "meta description length 155 characters truncation best practice"
+  },
+  "TITLE_MATCHES_H1": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Two chances to describe the page, spent on the same phrasing.",
+    "title": "Title tag and H1 are identical",
+    "why": "The title is what appears in search results and the H1 is what the visitor reads on arrival. Using the same string for both wastes the chance to phrase the page differently — the title can carry the query wording while the H1 reads naturally on the page.",
+    "cause": "One field in the CMS feeding both, which is a reasonable default but not a good final state for important pages.",
+    "fix": "Differentiate the two, at least on pages that matter.",
+    "how": [
+      "Keep the title tighter and closer to how people search, and add the brand at the end.",
+      "Let the H1 read as the page's own headline for someone who has already arrived.",
+      "This is worth doing on your key pages, not on every page of a large catalogue.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Compare the <title> text with the H1 text.",
+    "searchQuery": "title tag vs h1 difference optimisation"
+  },
+  "SCHEMA_MISSING_REQUIRED": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "low",
+    "impact": "The markup is present but the page is not eligible for the rich result.",
+    "title": "Structured data missing required properties",
+    "why": "Google's rich results require specific properties per type. Markup missing them validates as schema.org but earns no rich result at all — so the effort of adding it produces exactly nothing, and nothing warns you.",
+    "cause": "The type was declared by a plugin or template that populates only the fields it happens to have.",
+    "fix": "Add the missing properties named in the evidence.",
+    "how": [
+      "Check the evidence for which type is missing which property.",
+      "Look up that type on Google's structured data documentation — required and recommended fields are listed separately.",
+      "Populate the properties from real page data; never hardcode values that are not true of the page.",
+      "Test the URL in Google's Rich Results Test, which reports eligibility rather than only validity.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Run the URL through Google's Rich Results Test and check for missing-field errors.",
+    "searchQuery": "structured data required properties rich results test missing field"
+  },
+  "SCHEMA_EMPTY_VALUES": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Empty properties are ignored, and can invalidate the block that contains them.",
+    "title": "Structured data with empty property values",
+    "why": "A property present with an empty string or empty array is worse than absent: parsers may treat the block as malformed, and it hides the fact that the field was never populated.",
+    "cause": "A template emitting every field regardless of whether the data exists.",
+    "fix": "Omit properties you have no value for.",
+    "how": [
+      "Change the template to skip properties whose value is empty rather than emitting them blank.",
+      "If the property is required for the type, find the real value — the field is needed.",
+      "Validate the output before shipping.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Paste the JSON-LD into the Schema Markup Validator and check for empty values.",
+    "searchQuery": "json-ld empty properties structured data validation"
+  },
+  "SCHEMA_MICRODATA_ONLY": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "medium",
+    "impact": "Markup in a format Google supports but no longer recommends.",
+    "title": "Structured data uses microdata or RDFa, not JSON-LD",
+    "why": "Google reads all three formats but recommends JSON-LD, because it lives in one block rather than being scattered through the markup as attributes. Microdata breaks whenever the HTML is restructured, and the breakage is silent.",
+    "cause": "Markup added before JSON-LD became the recommended format.",
+    "fix": "Move the structured data to a JSON-LD block.",
+    "how": [
+      "Extract what the microdata currently expresses — the validator will show you the parsed entity.",
+      "Rewrite it as a single `<script type=\"application/ld+json\">` block.",
+      "Remove the itemscope, itemtype and itemprop attributes once JSON-LD is in place, so there is one source of truth.",
+      "Validate both before and after and confirm the parsed entity is the same.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Run the Schema Markup Validator and compare the parsed output before and after.",
+    "searchQuery": "microdata to json-ld migration structured data google recommendation"
+  },
+  "SCHEMA_URL_MISMATCH": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "The markup describes a different URL than the page it is on.",
+    "title": "Structured data URL does not match the canonical",
+    "why": "When a schema block's `url` points somewhere other than the page's canonical, the markup describes a different resource. Google's guidelines require structured data to represent the page it appears on, and a mismatch can cost eligibility.",
+    "cause": "A template that hardcodes a URL, or one that builds it from a different base than the canonical.",
+    "fix": "Build the schema URL from the same value as the canonical.",
+    "how": [
+      "Find where the schema block gets its `url` and where the canonical gets its href.",
+      "Make both come from one function, so they cannot diverge.",
+      "Watch for trailing-slash and www differences — these count as different URLs.",
+      "Re-scan and confirm they match."
+    ],
+    "verify": "Compare the schema `url` value with the canonical href in the page source.",
+    "searchQuery": "structured data url property must match canonical page"
+  },
+  "SCHEMA_DUPLICATE_TYPE": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Two conflicting descriptions of the same page; a parser has to guess.",
+    "title": "The same schema type is declared more than once",
+    "why": "Two Article or two Product blocks on one page describe the same thing twice, potentially with different values. Google picks one — or neither — and the rich result you were aiming for becomes unpredictable.",
+    "cause": "An SEO plugin emitting a block while the theme or template emits its own.",
+    "fix": "Keep one block per singleton type.",
+    "how": [
+      "Find both blocks in view-source and identify which component emits each.",
+      "Keep the more complete one and remove the other at its source.",
+      "If a plugin adds it, disable that plugin's schema feature rather than filtering the HTML.",
+      "Use `@graph` if you genuinely need several related entities in one place — that is the supported way.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Run the Schema Markup Validator and check how many entities of the type are detected.",
+    "searchQuery": "duplicate schema markup blocks conflict json-ld graph"
+  },
+  "FAQ_SCHEMA_UNSUPPORTED": {
+    "severity": "high",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Markup describing content the visitor cannot see — a manual-action risk.",
+    "title": "FAQPage markup with no visible questions",
+    "why": "Google requires FAQPage content to be visible on the page. Markup describing questions and answers that a visitor cannot find is a guidelines violation, and structured-data manual actions are applied to exactly this pattern.",
+    "cause": "FAQ schema added for the rich result while the questions live in a collapsed widget rendered only by JavaScript, or were removed from the page and left in the markup.",
+    "fix": "Make the questions and answers visible on the page, or remove the markup.",
+    "how": [
+      "Check whether the FAQ content actually appears in the rendered page for a visitor.",
+      "Accordion widgets are fine as long as the content is in the DOM — but it must be there, and it must match the markup exactly.",
+      "If the content is gone, remove the FAQPage markup.",
+      "Note that since 2023 Google shows FAQ rich results only for authoritative government and health sites, so the markup rarely earns anything now anyway.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Load the page and find the questions from the markup in the visible content.",
+    "searchQuery": "FAQPage structured data visible content requirement manual action"
+  }
+}

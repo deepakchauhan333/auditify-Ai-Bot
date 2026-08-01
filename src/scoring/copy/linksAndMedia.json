@@ -1,0 +1,319 @@
+{
+  "EMPTY_ANCHOR_TEXT": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "low",
+    "impact": "The link passes no context about its destination, to a crawler or a screen reader.",
+    "title": "Links with no anchor text",
+    "why": "Anchor text is how a crawler learns what the target page is about, and how a screen-reader user decides whether to follow a link. A link with no text, no image alt and no aria-label is announced as just 'link' and contributes nothing to the destination.",
+    "cause": "Icon-only links, image links whose image has no alt, or a wrapper anchor around a block whose text lives outside it.",
+    "fix": "Give every link a text label, an image alt, or an aria-label.",
+    "how": [
+      "Icon-only links: add `aria-label=\"Search\"` or visually hidden text inside the anchor.",
+      "Image links: give the image a descriptive alt describing the destination, not the picture.",
+      "Card links wrapping a whole block: make sure the heading text is inside the anchor.",
+      "Fix the component, not the individual instances — these come from one pattern repeated.",
+      "Re-scan and confirm the count drops."
+    ],
+    "verify": "In devtools console: `[...document.querySelectorAll('a[href]')].filter(a=>!a.textContent.trim()&&!a.getAttribute('aria-label')).length`",
+    "searchQuery": "empty anchor text accessibility aria-label icon links SEO"
+  },
+  "GENERIC_ANCHOR_TEXT": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Wastes the single strongest on-page signal about what the target page covers.",
+    "title": "Generic anchor text such as 'click here'",
+    "why": "Anchor text describes the destination. 'Read more' describes nothing, so the target page gets no topical signal from the link — and a screen-reader user pulling up a list of links sees fifteen identical entries.",
+    "cause": "Card and teaser components with a fixed call-to-action label under a separate heading.",
+    "fix": "Make the anchor text describe the destination.",
+    "how": [
+      "Change 'Read more' to something like 'Read the 2026 pricing guide'.",
+      "In a card component, wrap the heading in the link instead of adding a separate generic one.",
+      "If the design requires a short label, add visually hidden text: `Read more<span class=\"sr-only\"> about pricing</span>`.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Review the samples in the evidence and check the destination is identifiable from the text alone.",
+    "searchQuery": "descriptive anchor text click here accessibility SEO"
+  },
+  "INTERNAL_NOFOLLOW": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Internal link weight is withheld from your own pages for no gain.",
+    "title": "Internal links marked nofollow",
+    "why": "nofollow on an internal link stops it passing any signal to your own page. It does not redirect that weight elsewhere — since 2019 Google treats nofollow as a hint and the weight simply evaporates. The technique it came from, PageRank sculpting, stopped working in 2009.",
+    "cause": "Leftover 'sculpting' from old SEO advice, or a blanket rule applied to a whole navigation block.",
+    "fix": "Remove nofollow from internal links.",
+    "how": [
+      "Find the internal links carrying rel=nofollow — usually a whole component, not scattered links.",
+      "Remove the attribute. If a page should not be indexed, use noindex on that page rather than nofollowing the links to it.",
+      "Keep nofollow for genuinely untrusted destinations: user-submitted content and paid placements, which should be `ugc` and `sponsored` respectively.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -s <url> | grep -o '<a[^>]*rel=\"[^\"]*nofollow[^\"]*\"[^>]*>' | head",
+    "searchQuery": "internal nofollow links pagerank sculpting obsolete google"
+  },
+  "TOO_MANY_OUTLINKS": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "medium",
+    "impact": "Link weight is divided so thinly that no destination receives a meaningful share.",
+    "title": "Very high number of links on the page",
+    "why": "Whatever internal weight a page has is divided across its links. Past a few hundred, each link's share is negligible, and a crawler faced with an enormous link list may not queue all of the targets. Mega-menus repeated site-wide are the usual cause.",
+    "cause": "A mega-menu, a full-site footer, or an unpaginated archive listing every item.",
+    "fix": "Reduce the number of links, or paginate the listing.",
+    "how": [
+      "Check whether the count comes from a mega-menu or footer repeated on every page — trimming that helps the whole site at once.",
+      "Paginate long listings rather than rendering every item.",
+      "Link to hub pages instead of every leaf page from the global navigation.",
+      "Re-scan and confirm the count drops."
+    ],
+    "verify": "In devtools console: `document.querySelectorAll('a[href]').length`",
+    "searchQuery": "too many links on page crawl budget pagerank dilution"
+  },
+  "NO_EXTERNAL_LINKS": {
+    "severity": "low",
+    "category": "content",
+    "effort": "low",
+    "impact": "Nothing supports the page's claims, which weakens it as a citable source.",
+    "title": "A substantial page with no outbound links",
+    "why": "Long-form content that cites nothing reads as unsourced. Outbound links to authoritative sources are one of the signals that separate researched content from generated filler, and AI assistants weigh sourced material more heavily when deciding what to cite.",
+    "cause": "A house style that avoids linking out, usually from a belief that it 'leaks' link equity.",
+    "fix": "Link to the sources the content actually relies on.",
+    "how": [
+      "Link the claims that come from somewhere — a specification, a study, an official document.",
+      "Link to primary sources rather than aggregators.",
+      "Linking out does not harm you; it is a normal part of how credible pages are written.",
+      "Use rel=\"nofollow sponsored\" only for paid placements.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Count the outbound links and check each supports a specific claim.",
+    "searchQuery": "outbound links to authoritative sources content quality EEAT"
+  },
+  "IMG_NO_DIMENSIONS": {
+    "severity": "medium",
+    "category": "render",
+    "effort": "low",
+    "impact": "Layout shifts as images load, which directly damages Cumulative Layout Shift.",
+    "title": "Images without width and height",
+    "why": "Without dimensions the browser cannot reserve space before the image arrives, so everything below jumps as each one loads. That is exactly what Cumulative Layout Shift measures, and CLS is a ranking signal.",
+    "cause": "Attributes stripped because CSS handles sizing — but CSS runs after layout has already been computed once.",
+    "fix": "Add width and height attributes carrying the image's intrinsic dimensions.",
+    "how": [
+      "Add `width` and `height` with the image's real pixel dimensions. CSS `width: 100%; height: auto` still controls display size — the attributes only supply the aspect ratio.",
+      "Next.js: use `next/image`, which requires the dimensions and emits them.",
+      "For responsive images, the intrinsic size of the default source is what to use.",
+      "As an alternative, set `aspect-ratio` in CSS.",
+      "Re-scan and confirm the count drops."
+    ],
+    "verify": "Run Lighthouse and check CLS, or look for the 'Image elements do not have explicit width and height' audit.",
+    "searchQuery": "image width height attributes cumulative layout shift CLS"
+  },
+  "IMG_ALT_TOO_LONG": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Screen readers read the whole thing aloud with no way to skip.",
+    "title": "Alt text longer than a sentence",
+    "why": "Alt text is announced in full and cannot be skimmed. Past roughly 125 characters it stops describing the image and becomes a paragraph the listener has to sit through — and overlong alt text is usually keyword stuffing rather than description.",
+    "cause": "Alt text generated from a caption, a filename, or a keyword list.",
+    "fix": "Shorten alt text to a concise description of what the image shows.",
+    "how": [
+      "Describe the image's purpose in one short sentence.",
+      "Move longer explanation into a visible caption, which everyone benefits from.",
+      "Decorative images should have `alt=\"\"` so screen readers skip them entirely.",
+      "Never repeat the surrounding text — that is heard twice.",
+      "Re-scan and confirm."
+    ],
+    "verify": "In devtools console: `[...document.images].filter(i=>i.alt.length>125).map(i=>i.alt)`",
+    "searchQuery": "alt text length best practice screen reader 125 characters"
+  },
+  "IMG_NO_LAZY_LOADING": {
+    "severity": "low",
+    "category": "render",
+    "effort": "low",
+    "impact": "Every image downloads immediately, including the ones nobody scrolls to.",
+    "title": "Many images, none lazy-loaded",
+    "why": "Without lazy loading the browser fetches every image on load, competing for bandwidth with the content that is actually visible. On a long page most of those images are never seen at all.",
+    "cause": "The loading attribute was never added — it is not the default.",
+    "fix": "Add loading=\"lazy\" to images below the fold.",
+    "how": [
+      "Add `loading=\"lazy\"` to images outside the initial viewport.",
+      "Do NOT lazy-load the largest image above the fold — that one is usually the LCP element and lazy-loading it makes the score worse. Mark it `fetchpriority=\"high\"` instead.",
+      "Next.js `next/image` lazy-loads by default; use `priority` on the hero.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Run Lighthouse and check the 'Defer offscreen images' audit.",
+    "searchQuery": "loading lazy attribute images LCP fetchpriority"
+  },
+  "IMG_LEGACY_FORMAT": {
+    "severity": "low",
+    "category": "render",
+    "effort": "medium",
+    "impact": "Images are 25–50% larger than they need to be.",
+    "title": "Images served as JPEG or PNG only",
+    "why": "WebP is typically 25–35% smaller than an equivalent JPEG and AVIF more again, at the same visual quality. Both are supported by every current browser. Serving only the legacy format means every visitor downloads more bytes than necessary.",
+    "cause": "The image pipeline predates the newer formats, or images are uploaded straight into the CMS without processing.",
+    "fix": "Serve WebP or AVIF with the old format as a fallback.",
+    "how": [
+      "Use `<picture>` with AVIF and WebP sources and a JPEG fallback in `<img>`.",
+      "Next.js `next/image` and most image CDNs do the negotiation automatically — that is usually the smallest change.",
+      "Compress at the same time: many images are shipped far above the quality anyone can perceive.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Open devtools Network, filter to images, and check the served Content-Type.",
+    "searchQuery": "webp avif picture element fallback image optimisation"
+  },
+  "IMG_NO_SRCSET": {
+    "severity": "low",
+    "category": "render",
+    "effort": "medium",
+    "impact": "Phones download desktop-sized images.",
+    "title": "Images without responsive srcset",
+    "why": "Without srcset, every device gets the same file. A phone on a mobile connection downloads an image sized for a desktop display and then scales it down — paying the full transfer cost for pixels it cannot show.",
+    "cause": "A single fixed image URL per image, with CSS handling the resizing.",
+    "fix": "Provide srcset with several widths and a sizes attribute.",
+    "how": [
+      "Add `srcset` with two or three widths and a `sizes` attribute describing the layout width.",
+      "An image CDN or `next/image` can generate the variants automatically.",
+      "Get `sizes` right — a wrong value makes the browser pick a worse candidate than no srcset at all.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Throttle to mobile in devtools and check which candidate is fetched.",
+    "searchQuery": "responsive images srcset sizes attribute how to"
+  },
+  "IMG_OVERSIZED": {
+    "severity": "medium",
+    "category": "render",
+    "effort": "low",
+    "impact": "A single image can outweigh the rest of the page combined.",
+    "title": "Individual images over the size threshold",
+    "why": "An image measured in hundreds of kilobytes delays everything queued behind it. On a mobile connection one such image can be the difference between a page that feels instant and one that visibly assembles itself.",
+    "cause": "Original camera or export files uploaded without processing.",
+    "fix": "Compress and resize the images named in the evidence.",
+    "how": [
+      "Resize to the largest size the layout actually displays — not the original file's dimensions.",
+      "Compress: quality 80 WebP is visually indistinguishable from the source for photographs.",
+      "Put an image pipeline in front of uploads so this cannot recur with the next batch.",
+      "For hero images, add `fetchpriority=\"high\"` so the smaller file also loads first.",
+      "Re-scan and confirm the sizes drop."
+    ],
+    "verify": "curl -sI <image-url> | grep -i content-length",
+    "searchQuery": "image compression resize webp quality page weight"
+  },
+  "IMG_BROKEN": {
+    "severity": "medium",
+    "category": "render",
+    "effort": "low",
+    "impact": "Visible broken images, and alt text is all a crawler can index.",
+    "title": "Images returning an error",
+    "why": "These images returned 4xx or 5xx. Visitors see a broken placeholder, image search has nothing to index, and if they are content images rather than decoration, part of the page is simply missing.",
+    "cause": "Renamed or deleted files, a moved CDN path, or a hotlink to a third party that removed the file.",
+    "fix": "Fix the URLs, or remove the references.",
+    "how": [
+      "Fetch each URL in the evidence and confirm the status.",
+      "If the file moved, update the reference or add a redirect.",
+      "If it is gone, remove the img tag rather than leaving a broken placeholder.",
+      "For third-party images, host your own copy — you cannot rely on someone else's file staying put.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -sI <image-url> | head -1",
+    "searchQuery": "broken images 404 fix missing image files website"
+  },
+  "MANY_REQUESTS": {
+    "severity": "low",
+    "category": "render",
+    "effort": "medium",
+    "impact": "Connection setup and queueing dominate load time.",
+    "title": "Very high number of requests",
+    "why": "Each request costs at least a round trip, and browsers cap concurrent connections per origin. Past a certain count the page spends more time queueing than transferring, and Googlebot's renderer works to a finite budget like any browser.",
+    "cause": "Unbundled assets, many small icons or fonts, and a long tail of third-party scripts.",
+    "fix": "Reduce the request count — bundle, sprite, and remove what is unused.",
+    "how": [
+      "List the requests by type in devtools Network; usually one category dominates.",
+      "Bundle small scripts and stylesheets, and use an SVG sprite or icon font for icons.",
+      "Subset fonts and cut unused weights — each weight is its own request.",
+      "Audit third-party tags: they are typically the largest share and the easiest to cut.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Open devtools Network, reload, and read the request count in the footer.",
+    "searchQuery": "reduce http requests bundling sprites performance"
+  },
+  "HEAVY_PAGE_WEIGHT": {
+    "severity": "medium",
+    "category": "render",
+    "effort": "medium",
+    "impact": "Slow on mobile connections and expensive on metered data.",
+    "title": "Total page weight above the threshold",
+    "why": "Total transferred bytes decide how the page feels on a real mobile connection. Past a few megabytes, load time is dominated by transfer, and no amount of front-end optimisation compensates for the raw size.",
+    "cause": "Uncompressed images, large JavaScript bundles, and unused CSS shipped in full.",
+    "fix": "Cut the largest contributors, in order of size.",
+    "how": [
+      "Sort the devtools Network panel by size and start at the top — the fix is usually two or three files, not a hundred.",
+      "Images: compress and convert, which is normally the biggest single win.",
+      "JavaScript: code-split by route so a page ships only what it uses.",
+      "CSS: remove unused rules; a full framework stylesheet on a simple page is mostly dead weight.",
+      "Re-scan and confirm the total drops."
+    ],
+    "verify": "Open devtools Network, reload, and read the transferred total.",
+    "searchQuery": "reduce page weight javascript bundle size code splitting"
+  },
+  "NO_PRECONNECT": {
+    "severity": "low",
+    "category": "render",
+    "effort": "low",
+    "impact": "DNS, TLS and connection setup are paid serially for each third-party origin.",
+    "title": "Many third-party origins with no preconnect",
+    "why": "Each third-party origin costs a DNS lookup, TCP handshake and TLS negotiation before a single byte arrives. Discovered late in the parse, that setup delays whatever the resource is needed for — usually a font, which means invisible text while it waits.",
+    "cause": "Third-party tags added over time without any resource hints.",
+    "fix": "Add preconnect hints for the origins on the critical path.",
+    "how": [
+      "Add `<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>` for the two or three origins that matter most.",
+      "Use `dns-prefetch` for less critical origins — it is cheaper.",
+      "Do not preconnect to everything: each open connection has a cost, and more than about four hints is counter-productive.",
+      "Better still, self-host fonts and remove the origin entirely.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Run Lighthouse and check the 'Preconnect to required origins' audit.",
+    "searchQuery": "preconnect dns-prefetch resource hints third party fonts"
+  },
+  "SLOW_DOM_READY": {
+    "severity": "medium",
+    "category": "render",
+    "effort": "high",
+    "impact": "The page is visually blank or unusable for seconds after the HTML arrives.",
+    "title": "DOM takes a long time to become ready",
+    "why": "This measures how long after the HTML arrives before the DOM is parsed and ready. A large gap means parsing and blocking scripts, not network — so the server can be fast and the page still feel slow. Googlebot's renderer works to a budget, and a slow DOM eats into it.",
+    "cause": "Render-blocking scripts in the head, very large HTML, or heavy synchronous work during parse.",
+    "fix": "Remove parser-blocking work from the critical path.",
+    "how": [
+      "Add `defer` to scripts in the head that do not need to run during parse, or move them before </body>.",
+      "Inline only the critical CSS and load the rest asynchronously.",
+      "Reduce DOM size — tens of thousands of nodes are slow to parse regardless of anything else.",
+      "Check for synchronous third-party scripts; a single blocking tag manager is a common cause.",
+      "Re-scan and confirm the timing improves."
+    ],
+    "verify": "Open devtools Performance, record a reload, and read the DOMContentLoaded marker.",
+    "searchQuery": "DOMContentLoaded slow render blocking scripts defer critical CSS"
+  },
+  "NO_ETAG_OR_LASTMOD": {
+    "severity": "low",
+    "category": "access",
+    "effort": "low",
+    "impact": "Crawlers cannot ask 'has this changed?' and must re-download the page every time.",
+    "title": "No ETag or Last-Modified header",
+    "why": "With one of these headers a crawler can send a conditional request and get a 304 when nothing changed, at almost no cost. Without them every crawl transfers the whole page again, which on a large site is a large share of the crawl budget spent re-reading unchanged content.",
+    "cause": "Both headers disabled — often deliberately, sometimes by a CDN configuration that strips them.",
+    "fix": "Send ETag or Last-Modified on HTML responses.",
+    "how": [
+      "Enable ETag generation in the server or framework — most support it directly.",
+      "For rendered pages, send Last-Modified from the content's real update time.",
+      "Confirm the CDN is not stripping the header on the way out.",
+      "Test that a conditional request actually returns 304 rather than 200.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -sI <url> | grep -iE 'etag|last-modified', then re-request with If-None-Match and expect 304.",
+    "searchQuery": "etag last-modified conditional request 304 crawl budget"
+  }
+}

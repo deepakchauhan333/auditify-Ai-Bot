@@ -1,0 +1,256 @@
+{
+  "INSECURE_PAGE": {
+    "severity": "high",
+    "category": "access",
+    "effort": "medium",
+    "impact": "Browsers mark the page 'Not secure', and search engines prefer the HTTPS version of any duplicate pair.",
+    "title": "Page is served over plain HTTP",
+    "why": "Everything sent to and from this page travels unencrypted, so any network between the visitor and your server can read or alter it. Chrome labels the page 'Not secure' in the address bar, and Google has treated HTTPS as a ranking signal since 2014.",
+    "cause": "No certificate installed, a redirect that never got added, or an internal link hardcoding http:// that is being followed instead of the canonical https:// URL.",
+    "fix": "Serve the site over HTTPS and permanently redirect every HTTP request to it.",
+    "how": [
+      "Get a certificate — Let's Encrypt is free and renews automatically.",
+      "Add a 301 from http://host/* to https://host/* at the edge, before any application code runs.",
+      "Update internal links, canonical tags, sitemap entries and hreflang hrefs to the https:// form, so crawlers are not sent through a redirect on every hop.",
+      "Once the redirect is stable, add Strict-Transport-Security so browsers stop trying HTTP at all.",
+      "Re-scan and confirm the final URL is https://."
+    ],
+    "verify": "curl -sI http://<host>/ | grep -i '^location' — expect a 301 to the https:// URL.",
+    "searchQuery": "redirect http to https 301 permanent certificate setup"
+  },
+  "NO_HSTS": {
+    "severity": "medium",
+    "category": "access",
+    "effort": "low",
+    "impact": "A visitor's first request can still be intercepted and downgraded to HTTP.",
+    "title": "No Strict-Transport-Security header",
+    "why": "Without HSTS a browser will try HTTP first whenever a link, bookmark or typed address omits the scheme. That first request is interceptable even though the site redirects, and it is exactly the window an on-path attacker needs.",
+    "cause": "The header was never added, or it is set with a max-age too short for browsers to treat the domain as HTTPS-only.",
+    "fix": "Send Strict-Transport-Security with a max-age of at least 180 days.",
+    "how": [
+      "Add `Strict-Transport-Security: max-age=31536000; includeSubDomains` to every HTTPS response.",
+      "Start with a short max-age if you are unsure — a long one is hard to undo, because browsers cache it.",
+      "Only add `preload` once every subdomain genuinely serves HTTPS; the preload list is slow to leave.",
+      "Set it at the edge or reverse proxy so it applies to every route rather than per-handler.",
+      "Re-scan and confirm the header is present."
+    ],
+    "verify": "curl -sI https://<host>/ | grep -i strict-transport-security",
+    "searchQuery": "Strict-Transport-Security HSTS header max-age includeSubDomains"
+  },
+  "NO_XCTO": {
+    "severity": "low",
+    "category": "access",
+    "effort": "low",
+    "impact": "A browser may execute a file as script based on its bytes rather than its declared type.",
+    "title": "No X-Content-Type-Options: nosniff",
+    "why": "Without nosniff, browsers guess a response's type from its content when the declared Content-Type looks wrong. An uploaded file that happens to start with HTML can then execute as a page on your origin.",
+    "cause": "The header is not part of the default response set for the server or framework in use.",
+    "fix": "Send X-Content-Type-Options: nosniff on every response.",
+    "how": [
+      "Add `X-Content-Type-Options: nosniff` at the edge so it covers static assets too.",
+      "Check that your static file handler sends correct Content-Type values — nosniff makes wrong ones fail loudly rather than silently.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -sI https://<url> | grep -i x-content-type-options",
+    "searchQuery": "X-Content-Type-Options nosniff header MIME sniffing"
+  },
+  "NO_FRAME_PROTECTION": {
+    "severity": "medium",
+    "category": "access",
+    "effort": "low",
+    "impact": "The page can be embedded in an attacker's frame and used for clickjacking.",
+    "title": "Nothing prevents the page being framed",
+    "why": "With neither X-Frame-Options nor a CSP frame-ancestors directive, any site can load this page in an invisible iframe positioned over its own controls. A click the visitor believes lands on the attacker's page lands on yours, carrying their session.",
+    "cause": "Neither header was configured. Frameworks rarely set them by default.",
+    "fix": "Add Content-Security-Policy: frame-ancestors, or X-Frame-Options for older browsers.",
+    "how": [
+      "Add `Content-Security-Policy: frame-ancestors 'self'` — this is the modern and more expressive control.",
+      "Keep `X-Frame-Options: SAMEORIGIN` alongside it if you still support very old browsers.",
+      "If partners legitimately embed you, list their origins in frame-ancestors rather than dropping the header.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -sI https://<url> | grep -iE 'x-frame-options|content-security-policy'",
+    "searchQuery": "clickjacking protection frame-ancestors X-Frame-Options"
+  },
+  "NO_CSP": {
+    "severity": "medium",
+    "category": "access",
+    "effort": "high",
+    "impact": "No defence in depth against injected scripts if an XSS hole ever opens.",
+    "title": "No Content-Security-Policy header",
+    "why": "A CSP is the layer that stops an injected script from running even when an escaping bug gets through. Without one, a single missed escape anywhere on the page becomes full script execution on your origin.",
+    "cause": "CSP is genuinely fiddly to introduce on an existing site, so it tends to be postponed and then forgotten.",
+    "fix": "Introduce a Content-Security-Policy, starting in report-only mode.",
+    "how": [
+      "Start with `Content-Security-Policy-Report-Only` and a reporting endpoint — this breaks nothing while you learn what the page actually loads.",
+      "Read the reports for a week and enumerate the legitimate script, style, image and connect sources.",
+      "Write the policy from that list. Avoid 'unsafe-inline' for scripts; use a nonce or hash instead.",
+      "Switch from Report-Only to enforcing once the reports go quiet.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -sI https://<url> | grep -i content-security-policy",
+    "searchQuery": "Content-Security-Policy report-only rollout nonce unsafe-inline"
+  },
+  "NO_REFERRER_POLICY": {
+    "severity": "low",
+    "category": "access",
+    "effort": "low",
+    "impact": "Full URLs, including paths that reveal internal structure, are sent to third parties.",
+    "title": "No Referrer-Policy header",
+    "why": "By default browsers send the full URL of the current page in the Referer header on outbound requests — to analytics, fonts, ad scripts and every other third party. Query strings and internal paths leak with it.",
+    "cause": "The header is not set by default in most stacks.",
+    "fix": "Send a Referrer-Policy, typically strict-origin-when-cross-origin.",
+    "how": [
+      "Add `Referrer-Policy: strict-origin-when-cross-origin` — same-origin requests keep the full URL, cross-origin ones get only the origin.",
+      "Use `no-referrer` on pages whose URLs contain tokens or personal data.",
+      "Set it at the edge so it applies everywhere.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -sI https://<url> | grep -i referrer-policy",
+    "searchQuery": "Referrer-Policy strict-origin-when-cross-origin header"
+  },
+  "NO_PERMISSIONS_POLICY": {
+    "severity": "low",
+    "category": "access",
+    "effort": "low",
+    "impact": "Embedded third-party frames inherit access to camera, microphone, geolocation and more.",
+    "title": "No Permissions-Policy header",
+    "why": "Permissions-Policy is what stops an embedded widget or ad frame from requesting the camera, microphone or location on your origin's behalf. Without it, every embedded context inherits everything.",
+    "cause": "A newer header that most stacks do not set by default.",
+    "fix": "Send a Permissions-Policy denying the features the page does not use.",
+    "how": [
+      "Add `Permissions-Policy: camera=(), microphone=(), geolocation=()` and extend the list to any feature you do not need.",
+      "If a feature is used by your own code, allow it with `self` rather than removing the directive.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -sI https://<url> | grep -i permissions-policy",
+    "searchQuery": "Permissions-Policy header disable camera microphone geolocation"
+  },
+  "SERVER_VERSION_LEAK": {
+    "severity": "low",
+    "category": "access",
+    "effort": "low",
+    "impact": "Publishes the exact software version an attacker needs to pick a matching exploit.",
+    "title": "Response headers reveal software versions",
+    "why": "A Server or X-Powered-By header carrying a version number turns vulnerability scanning into a lookup. It gives an attacker work for free and gives you nothing in return.",
+    "cause": "Default header behaviour of the web server, application server or framework.",
+    "fix": "Suppress or genericise the version-bearing headers.",
+    "how": [
+      "nginx: `server_tokens off;`. Apache: `ServerTokens Prod` and `ServerSignature Off`.",
+      "Express: `app.disable('x-powered-by')`. PHP: `expose_php = Off`.",
+      "If a CDN sits in front, strip the headers there as well — it may be adding its own.",
+      "Re-scan and confirm no version numbers remain."
+    ],
+    "verify": "curl -sI https://<url> | grep -iE 'server:|x-powered-by'",
+    "searchQuery": "hide server version header server_tokens x-powered-by"
+  },
+  "INSECURE_COOKIES": {
+    "severity": "medium",
+    "category": "access",
+    "effort": "low",
+    "impact": "Session cookies can be read by scripts or sent over plain HTTP.",
+    "title": "Cookies missing Secure, HttpOnly or SameSite",
+    "why": "A cookie without Secure can be sent over HTTP; without HttpOnly any script on the page can read it; without SameSite it rides along on cross-site requests. For a session cookie, each of those is an account-takeover path.",
+    "cause": "Cookies set by application code or by a third-party library that predates the current defaults.",
+    "fix": "Add Secure, HttpOnly and SameSite to every cookie your own JavaScript does not need to read.",
+    "how": [
+      "Set `Secure; HttpOnly; SameSite=Lax` on session and auth cookies.",
+      "Use `SameSite=None; Secure` only where a genuine cross-site flow requires it.",
+      "Cookies your front-end must read cannot be HttpOnly — check whether they need to be cookies at all.",
+      "Third-party scripts set their own cookies; you can only fix the ones your origin sets.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -sI https://<url> | grep -i set-cookie",
+    "searchQuery": "cookie Secure HttpOnly SameSite attributes session"
+  },
+  "UNSAFE_BLANK_LINKS": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "The linked page gets scripting access back to the tab that opened it.",
+    "title": "target=\"_blank\" links without rel=\"noopener\"",
+    "why": "A page opened with target=\"_blank\" receives a window.opener reference to yours and can redirect the original tab to a phishing copy. Modern browsers imply noopener, but older browsers and in-app webviews do not.",
+    "cause": "Links written by hand, or emitted by a CMS editor that does not add the rel attribute.",
+    "fix": "Add rel=\"noopener\" — usually noreferrer too — to every target=\"_blank\" link.",
+    "how": [
+      "Add `rel=\"noopener noreferrer\"` to the affected links.",
+      "Fix it in the component or CMS template that generates them, not link by link.",
+      "For a rich-text editor, configure it to add the attribute automatically on insert.",
+      "Re-scan and confirm the count reaches zero."
+    ],
+    "verify": "Search the rendered HTML for target=\"_blank\" and check each has rel=noopener.",
+    "searchQuery": "target blank rel noopener noreferrer tabnabbing"
+  },
+  "PROTOCOL_RELATIVE_LINKS": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Ambiguous URLs that resolve differently depending on how the page was reached.",
+    "title": "Protocol-relative //example.com links",
+    "why": "A `//example.com` URL inherits the current page's scheme. It was a workaround for mixed HTTP/HTTPS sites and is now only a source of surprise — reached over HTTP, the link goes to HTTP.",
+    "cause": "Legacy markup, or a CDN snippet copied from documentation written before HTTPS was universal.",
+    "fix": "Write the scheme explicitly.",
+    "how": [
+      "Replace `//example.com/...` with `https://example.com/...`.",
+      "Search templates and shared partials — these usually come from one snippet repeated everywhere.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Search the HTML for 'href=\"//' and 'src=\"//'.",
+    "searchQuery": "protocol relative URL deprecated https explicit scheme"
+  },
+  "INSECURE_INTERNAL_LINKS": {
+    "severity": "medium",
+    "category": "access",
+    "effort": "low",
+    "impact": "Every click costs an extra redirect, and crawlers spend budget on the hop.",
+    "title": "Internal links point at http:// versions of your own pages",
+    "why": "Each of these links sends a visitor and a crawler to the HTTP URL first, which then redirects. It wastes a round trip on every hop and, across a large site, a measurable share of the crawl budget.",
+    "cause": "Hardcoded absolute URLs in templates, content or configuration written before the site moved to HTTPS.",
+    "fix": "Rewrite internal links to https://, or make them root-relative.",
+    "how": [
+      "Find absolute http:// links to your own host in templates and content.",
+      "Replace them with root-relative paths (`/about`), so the scheme can never be wrong again.",
+      "Check the database too, if links live in editable content.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -s https://<url> | grep -o 'http://<your-host>[^\"]*' | head",
+    "searchQuery": "internal links http to https redirect crawl budget"
+  },
+  "INSECURE_FORM_ACTION": {
+    "severity": "high",
+    "category": "access",
+    "effort": "low",
+    "impact": "Form data — possibly credentials — is submitted unencrypted.",
+    "title": "Form on an HTTPS page submits to http://",
+    "why": "The page is secure but the form is not. Whatever the visitor types is sent in the clear, and browsers show a prominent warning on submit that will cost you conversions long before anyone actually intercepts anything.",
+    "cause": "A hardcoded absolute action URL left over from an HTTP-era template, or a third-party form embed.",
+    "fix": "Point the form action at an https:// URL.",
+    "how": [
+      "Change the form's `action` to the https:// URL, or make it root-relative.",
+      "If the endpoint belongs to a third party, check whether they offer an HTTPS endpoint — nearly all do.",
+      "Verify the endpoint serves HTTPS directly rather than redirecting, because a redirect can drop the POST body.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -s https://<url> | grep -o '<form[^>]*action=\"http://[^\"]*'",
+    "searchQuery": "insecure form action http on https page mixed content"
+  },
+  "TLS_EXPIRING_SOON": {
+    "severity": "medium",
+    "category": "access",
+    "effort": "low",
+    "impact": "When the certificate expires, every browser and crawler refuses the connection outright.",
+    "title": "TLS certificate expires soon",
+    "why": "An expired certificate is a hard failure, not a warning — browsers block the page and crawlers record a fetch error. There is no partial degradation and no grace period.",
+    "cause": "Automatic renewal is not configured, or a renewal hook failed silently and nobody is alerted.",
+    "fix": "Renew the certificate, and make renewal automatic and monitored.",
+    "how": [
+      "Renew now rather than waiting for the last day.",
+      "If using Let's Encrypt, confirm the renewal timer is enabled and check when it last ran.",
+      "Add an expiry alert independent of the renewal system — the common failure is renewal breaking quietly.",
+      "Remember any CDN, load balancer or API subdomain with its own certificate.",
+      "Re-scan and confirm the new expiry date."
+    ],
+    "verify": "echo | openssl s_client -connect <host>:443 2>/dev/null | openssl x509 -noout -dates",
+    "searchQuery": "certificate expiry automatic renewal certbot monitoring"
+  }
+}

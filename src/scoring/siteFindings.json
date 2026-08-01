@@ -1,0 +1,229 @@
+{
+  "ORPHAN_PAGE": {
+    "severity": "high",
+    "category": "structure",
+    "effort": "low",
+    "impact": "No crawler that follows links can reach this page, and it receives no internal link signal.",
+    "title": "Orphan page — nothing links to it",
+    "why": "No other crawled page links here. A crawler that discovers pages by following links will never reach it, and it receives none of the internal link signal that tells search engines which pages matter. If it is only in the sitemap, it is being discovered but not supported.",
+    "cause": "The page was published without being linked from navigation, a hub page or related content — commonly after a section was restructured, or because the page is only reachable through search or a filter the crawler cannot use.",
+    "fix": "Link to the page from somewhere relevant, or remove it.",
+    "how": [
+      "Decide whether the page should exist. An orphan with no purpose is a candidate for deletion or a redirect.",
+      "If it should exist, link to it from the most relevant hub, category or parent page.",
+      "Add it to related-content or 'see also' blocks on sibling pages.",
+      "Make sure the link is server-rendered — a link injected by JavaScript does not exist for AI crawlers.",
+      "Re-scan and confirm the inbound link count is above zero."
+    ],
+    "verify": "Open the URL detail and check the Inbound links section, or search the crawl for the URL as a link target.",
+    "searchQuery": "orphan pages SEO internal linking no inbound links fix"
+  },
+  "DEEP_CRAWL_DEPTH": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "medium",
+    "impact": "Pages many clicks from an entry point are crawled less often and rank worse.",
+    "title": "Page is buried deep in the site structure",
+    "why": "Crawl depth is how many link hops separate this page from an entry point. Pages further out are crawled less frequently, and search engines treat depth as a signal of how important a site considers its own content.",
+    "cause": "Deep category nesting, paginated archives, or a structure where the only path to a page runs through several intermediate listing pages.",
+    "fix": "Shorten the click path from a top-level page.",
+    "how": [
+      "Look at the crawl depth reported below and trace the shortest path in the Inbound links section.",
+      "Add links from higher-level hub pages directly to important deep pages.",
+      "Flatten pagination — long paginated chains push everything after page two very deep.",
+      "Add category or tag hubs that link directly to the deep content.",
+      "Re-scan and confirm the depth drops."
+    ],
+    "verify": "Check the crawl depth column in the URL explorer after re-scanning.",
+    "searchQuery": "crawl depth SEO flat site architecture click depth from homepage"
+  },
+  "UNREACHABLE_BY_LINKS": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "medium",
+    "impact": "Only discoverable through the sitemap, not by following links.",
+    "title": "Page is linked, but not reachable from any entry point",
+    "why": "Other pages link here, but none of them is itself reachable by following links from an entry point — the whole cluster is detached from the main structure. A link-following crawler never gets in.",
+    "cause": "A section that was unlinked from the main navigation while its internal cross-links remained, or content migrated without reconnecting it to the site.",
+    "fix": "Link the cluster back into the main site structure.",
+    "how": [
+      "Find which pages link here — they are in the same detached cluster.",
+      "Link to that cluster's entry point from your main navigation or a relevant hub.",
+      "One good link into the cluster reconnects everything downstream of it.",
+      "Confirm the link is in the server-rendered HTML.",
+      "Re-scan and confirm a crawl depth is now reported."
+    ],
+    "verify": "The crawl depth column shows a number instead of being empty after re-scanning.",
+    "searchQuery": "isolated page cluster internal linking site architecture crawl path"
+  },
+  "BROKEN_INTERNAL_LINK": {
+    "severity": "high",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Wastes crawl budget and sends users to an error page.",
+    "title": "Links to a page that returns an error",
+    "why": "This page links to an internal URL that returned an error status. Crawlers spend budget following it, users hit a dead end, and any link signal passed to it is lost.",
+    "cause": "A page was deleted or moved without updating the pages that link to it, or a typo in the href.",
+    "fix": "Update the link to the correct URL, or remove it.",
+    "how": [
+      "Check the target URL and status in the evidence below.",
+      "If the page moved, point the link at the new URL directly — do not rely on a redirect.",
+      "If the page is gone for good, remove the link or point it at the closest equivalent.",
+      "Search the codebase or CMS for the broken URL to catch every other occurrence.",
+      "Re-scan and confirm the link no longer resolves to an error."
+    ],
+    "verify": "curl -I on the target URL and confirm it returns 200.",
+    "searchQuery": "find and fix broken internal links SEO crawl budget"
+  },
+  "DUPLICATE_CONTENT": {
+    "severity": "medium",
+    "category": "content",
+    "effort": "medium",
+    "impact": "Pages compete with each other and search engines pick one arbitrarily.",
+    "title": "Body content is identical to another page",
+    "why": "Another crawled URL has byte-identical readable content. Search engines will pick one to index and discard the rest, and which one they pick is not your choice unless you tell them.",
+    "cause": "The same content served at several URLs — parameter variants, trailing-slash duplicates, printer-friendly versions, or genuinely repeated content across a template.",
+    "fix": "Pick one canonical URL and point the duplicates at it.",
+    "how": [
+      "Look at the URL named below and decide which version should be the one indexed.",
+      "Add a canonical tag on every duplicate pointing at the chosen URL.",
+      "If the duplicates serve no purpose, 301 them to the canonical version instead.",
+      "If the duplication comes from URL parameters, normalise them or block the variants.",
+      "Re-scan and confirm the cluster collapses."
+    ],
+    "verify": "Compare the two URLs' rendered text, then check the canonical tag on each.",
+    "searchQuery": "duplicate content canonical tag consolidate URLs SEO"
+  },
+  "JS_ONLY_INLINKS": {
+    "severity": "high",
+    "category": "structure",
+    "effort": "high",
+    "impact": "No AI crawler can discover this page — every link to it requires JavaScript.",
+    "title": "Only reachable through JavaScript-rendered links",
+    "why": "Every internal link pointing at this page appears only after JavaScript runs. Googlebot will eventually find it on its render pass, but no AI crawler will — they read raw HTML, where no link to this page exists.",
+    "cause": "Navigation, related-content blocks or pagination rendered client-side, so the initial HTML contains no anchors to this page.",
+    "fix": "Server-render at least one link to this page.",
+    "how": [
+      "Find which pages link here and check whether those links exist in view-source.",
+      "Server-render the navigation or related-content block that contains the link.",
+      "Use real <a href> elements — a div with a click handler is not a link to any crawler.",
+      "One server-rendered inbound link is enough to make the page discoverable.",
+      "Re-scan and confirm inbound links in raw HTML is above zero."
+    ],
+    "verify": "curl the linking page and grep for this URL — if it is absent, the link is client-side only.",
+    "searchQuery": "client side rendered navigation links not crawlable server render anchor tags"
+  },
+  "REDIRECT_TARGET_LINKED": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Every crawl of this link costs an extra request and dilutes link signal.",
+    "title": "Links to a URL that redirects",
+    "why": "This page links to an internal URL that then redirects elsewhere. The redirect works, but every crawl pays for an extra round trip and a little link signal is lost at each hop.",
+    "cause": "Links written before a URL changed, and left pointing at the old address because the redirect makes them appear to work.",
+    "fix": "Point the link at the final destination.",
+    "how": [
+      "Check the redirect target in the evidence below.",
+      "Update the href to point straight at the final URL.",
+      "Search for the old URL across templates, content and the sitemap.",
+      "Keep the redirect in place for external links you do not control.",
+      "Re-scan and confirm the link resolves in a single hop."
+    ],
+    "verify": "curl -I on the linked URL and confirm it returns 200 rather than 301.",
+    "searchQuery": "internal links pointing to redirects update links SEO crawl efficiency"
+  },
+  "NEAR_DUPLICATE_CONTENT": {
+    "severity": "medium",
+    "category": "content",
+    "effort": "medium",
+    "impact": "Several near-identical pages compete with each other for the same queries.",
+    "title": "Content is nearly identical to another page",
+    "why": "The readable text on this page differs from another page by only a few words. Search engines consolidate near-duplicates and index one, so the effort spent on the others produces nothing — and which one survives is not your choice.",
+    "cause": "Templated pages where only a name or a city changes, printer-friendly copies, or the same article published under several URLs.",
+    "fix": "Consolidate the duplicates, or make each page genuinely distinct.",
+    "how": [
+      "Compare this page with the one named in the evidence and decide whether both need to exist.",
+      "If they do not, keep the strongest and 301 the others to it.",
+      "If they must exist — location or variant pages — give each real, specific content rather than a substituted noun.",
+      "If they are legitimate variants of one thing, use a canonical to nominate the primary.",
+      "Re-scan and confirm the cluster shrinks."
+    ],
+    "verify": "Open both URLs side by side and count what actually differs.",
+    "searchQuery": "near duplicate content consolidation canonical thin doorway pages"
+  },
+  "BROKEN_EXTERNAL_LINK": {
+    "severity": "medium",
+    "category": "content",
+    "effort": "low",
+    "impact": "Visitors hit a dead end, and the page cites a source that no longer exists.",
+    "title": "Outbound link is broken",
+    "why": "This page links to an external URL that returned an error or did not respond. For a visitor it is a dead end; for the page it is a citation that cannot be checked, which weakens exactly the sourcing that makes content credible.",
+    "cause": "The destination moved or was deleted. Link rot is normal — roughly a tenth of external links break within a few years.",
+    "fix": "Update the link, replace the source, or remove it.",
+    "how": [
+      "Open the URL in the evidence and confirm what it returns now.",
+      "If the page moved, update the link to the new address.",
+      "If it is gone, find an equivalent source, or link to an archived copy.",
+      "If the claim no longer needs a citation, remove the link but keep the text readable.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -sI <target-url> | head -1",
+    "searchQuery": "broken outbound links link rot fix archived copy"
+  },
+  "EXTERNAL_LINK_REDIRECT": {
+    "severity": "low",
+    "category": "content",
+    "effort": "low",
+    "impact": "An extra hop on every click, and the destination may change again.",
+    "title": "Outbound link goes through a redirect",
+    "why": "The link resolves, but only after a redirect. Every visitor and crawler pays the extra round trip, and a redirect is a signal the destination has already moved once — it can move again, this time to nothing.",
+    "cause": "The destination site restructured, moved to HTTPS, or changed its trailing-slash convention after the link was written.",
+    "fix": "Link to the final destination URL directly.",
+    "how": [
+      "Follow the redirect and note where it actually lands.",
+      "Update the link to that final URL.",
+      "Watch for redirects into a tracking or consent interstitial — those can change without notice.",
+      "Re-scan and confirm the link resolves in one hop."
+    ],
+    "verify": "curl -sIL <target-url> | grep -i location",
+    "searchQuery": "outbound links redirect chains update final destination"
+  },
+  "LINK_TO_NONINDEXABLE": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Internal link weight is spent on a page that can never appear in results.",
+    "title": "Internal link points at a non-indexable page",
+    "why": "This page links to a URL that is blocked from indexing — by robots.txt, a noindex directive, or an error. The link passes weight to a destination that cannot rank, and a crawler following it spends budget arriving somewhere it must discard.",
+    "cause": "A section marked noindex after the links to it were written, or navigation that includes utility pages alongside content.",
+    "fix": "Remove the link, or make the destination indexable.",
+    "how": [
+      "Check the destination named in the evidence and confirm why it is blocked.",
+      "If it should be indexable, remove the block.",
+      "If it should not, decide whether the link needs to exist — a login link in the header is fine; a content link into a noindexed archive is not.",
+      "Never use robots.txt to hide a page you also link to prominently; use noindex, which lets the crawler read the directive.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Fetch the destination and check its robots verdict and meta robots tag.",
+    "searchQuery": "internal links to noindex pages crawl budget waste"
+  },
+  "SITEMAP_ORPHAN": {
+    "severity": "high",
+    "category": "structure",
+    "effort": "medium",
+    "impact": "The sitemap says the page matters; the site itself never links to it.",
+    "title": "In the sitemap, but nothing links to it",
+    "why": "A sitemap is a hint, not a substitute for internal links. This URL is listed as important and yet no page on the site links to it, so a crawler following links never arrives and the page receives no internal link signal at all. Google treats sitemap-only URLs as weak candidates.",
+    "cause": "The sitemap is generated from the database while the navigation is built by hand, so new content lands in one and not the other.",
+    "fix": "Link to the page from somewhere relevant on the site.",
+    "how": [
+      "Decide where the page genuinely belongs — a category hub, a related-content block, the navigation.",
+      "Add at least one contextual internal link with descriptive anchor text.",
+      "Check whether a whole class of pages is affected; this is usually systemic, not one page.",
+      "If the page does not deserve a link from anywhere, ask whether it deserves to be in the sitemap.",
+      "Re-scan and confirm the inbound link count rises above zero."
+    ],
+    "verify": "Search the crawl for links pointing at this URL — after the fix there should be at least one.",
+    "searchQuery": "sitemap only URLs no internal links orphan pages google"
+  }
+}

@@ -1,0 +1,137 @@
+{
+  "server": {
+    "port": 7788,
+    "host": "127.0.0.1"
+  },
+  "bots": {
+    "chromeVersion": "140.0.0.0"
+  },
+  "engine": {
+    "renderConcurrency": 6,
+    "fetchConcurrency": 20,
+    "perDomainRps": 10,
+    "renderTimeoutMs": 30000,
+    "fetchTimeoutMs": 15000,
+    "settleMs": 1500,
+    "maxRedirects": 5,
+    "maxBodyBytes": 5242880,
+    "maxRobotsBytes": 524288,
+    "contextRecycleAfter": 25,
+    "retries": 2,
+    "retryBackoffMs": 1000,
+    "botProbeConcurrency": 6,
+    "sampleSize": 100,
+    "maxUrlsPerScan": 100000,
+    "maxLinksPerUrl": 300,
+    "queueBatchSize": 500
+  },
+  "capture": {
+    "screenshots": false,
+    "rawHtml": false,
+    "renderedHtml": false
+  },
+  "scoring": {
+    "thinContentWords": 250,
+    "parityPassPct": 70,
+    "parityCsrPct": 30,
+    "slowTtfbMs": 1500,
+    "fastTtfbMs": 500,
+    "verySlowTtfbMs": 3000,
+    "cloakingLengthDeltaPct": 15,
+    "thirdPartyWeight": 0.3,
+    "titleMinChars": 15,
+    "titleMaxChars": 65,
+    "descMinChars": 50,
+    "descMaxChars": 160,
+    "minInternalLinks": 3,
+    "certExpiryWarnDays": 14,
+    "softNotFoundWords": 80,
+    "mainInRawThreshold": 0.6,
+    "minTextRatio": 0.05,
+    "largeHtmlBytes": 300000,
+    "maxRenderBlockingScripts": 3,
+    "maxThirdPartyResources": 20,
+    "slowRenderMs": 8000,
+    "maxUrlLength": 115,
+    "certExpirySoonDays": 30,
+    "maxOutlinks": 150,
+    "maxDuplicateIds": 0,
+    "maxInlineStyles": 50,
+    "minFleschScore": 30,
+    "maxLongSentences": 5,
+    "maxAltChars": 125,
+    "largeImageBytes": 200000,
+    "maxImagesWithoutLazy": 10,
+    "maxTotalPageBytes": 3000000,
+    "maxResourceCount": 80,
+    "slowDomReadyMs": 4000,
+    "maxSitemapUrls": 50000,
+    "minWordsForReadability": 200,
+    "maxHeadinglessWords": 600,
+    "nearDuplicateMinSimilarity": 0.85
+  },
+  "sitemap": {
+    "maxUrls": 50000,
+    "maxDepth": 3,
+    "discoverTimeoutMs": 60000
+  },
+  "psi": {
+    "enabled": false,
+    "strategy": "mobile",
+    "cacheTtlHours": 24
+  },
+  "safety": {
+    "requireOwnershipAck": true,
+    "customUaSuffix": null,
+    "transparentUa": false,
+    "transparentUaSuffix": "RillexBotVision/1.0"
+  },
+  "paths": {
+    "dataDir": "data",
+    "dbFile": "data/rillex.db"
+  },
+  "logging": {
+    "level": "info"
+  },
+  "events": {
+    "maxPerScan": 5000,
+    "progressThrottleMs": 500,
+    "keepAliveMs": 15000,
+    "stageEventMaxInFlight": 20
+  },
+  "logs": {
+    "ipRangeTtlDays": 30,
+    "maxLines": 5000000
+  },
+  "crawl": {
+    "followLinks": false,
+    "maxDepth": 5,
+    "maxDiscovered": 50000,
+    "sameOriginOnly": true
+  },
+  "verify": {
+    "enabled": true,
+    "passes": 3,
+    "severities": [
+      "critical",
+      "high"
+    ],
+    "maxUrls": 200,
+    "agreementThreshold": 2
+  },
+  "externalLinks": {
+    "enabled": true,
+    "maxPerScan": 2000,
+    "concurrency": 4,
+    "timeoutMs": 8000
+  },
+  "telegram": {
+    "enabled": false,
+    "botToken": null,
+    "chatId": null,
+    "threadId": null,
+    "allowedChatIds": [],
+    "postOnComplete": true,
+    "minUrlsToPost": 1
+  }
+}

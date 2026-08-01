@@ -1,0 +1,763 @@
+{
+  "ROBOTS_DISALLOW": {
+    "severity": "critical",
+    "category": "access",
+    "effort": "low",
+    "impact": "The page cannot be crawled at all by the affected bots.",
+    "title": "robots.txt blocks this URL",
+    "why": "The bot never requests the page. Nothing else on the page matters until this is fixed — it cannot be crawled, so it cannot be indexed or cited.",
+    "cause": "A Disallow rule in robots.txt matches this path for that crawler's group. Often a broad rule such as `Disallow: /` left over from a staging environment, or a deliberate block that nobody revisited.",
+    "fix": "Remove or narrow the Disallow rule, or add a more specific Allow rule above it.",
+    "how": [
+      "Open robots.txt and find the User-agent group named in the evidence below.",
+      "Locate the Disallow rule shown as the matched rule.",
+      "If the block was unintentional, delete it — or add a narrower Allow rule for this path. The longest matching rule wins, so `Allow: /loyalty-programs/` overrides `Disallow: /`.",
+      "If the block is deliberate, confirm with whoever owns the decision that losing this crawler is acceptable.",
+      "Re-scan to confirm the verdict flips to allowed."
+    ],
+    "verify": "Fetch /robots.txt and check the group for that user agent, or use Search Console's robots.txt report for Google's crawlers.",
+    "searchQuery": "robots.txt disallow rule blocking crawler how to fix"
+  },
+  "NOINDEX": {
+    "severity": "critical",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "The page is crawled and then deliberately dropped from the index.",
+    "title": "Page carries a noindex directive",
+    "why": "Crawled but never indexed. A perfect page with noindex will never appear in results.",
+    "cause": "Either a `<meta name=\"robots\" content=\"noindex\">` tag in the HTML or an `X-Robots-Tag: noindex` response header. Very often a staging default that shipped to production, or a CMS setting on a template.",
+    "fix": "Remove the noindex directive from the meta tag or the X-Robots-Tag header.",
+    "how": [
+      "Check the evidence below to see whether it came from the meta tag or the response header.",
+      "If it is the meta tag, find it in the page template and remove `noindex` (keep `follow` if you want links crawled).",
+      "If it is the header, remove it from the server, CDN or framework middleware that sets it.",
+      "Watch for environment-conditional logic that adds noindex outside production.",
+      "Re-scan and confirm the BLOCKED badge disappears."
+    ],
+    "verify": "curl -I the URL and check for X-Robots-Tag, then view source for a robots meta tag.",
+    "searchQuery": "remove noindex meta tag X-Robots-Tag page not indexed"
+  },
+  "CSS_BLOCKED": {
+    "severity": "critical",
+    "category": "render",
+    "effort": "low",
+    "impact": "Googlebot renders the page unstyled, breaking layout-dependent content and the mobile-friendly assessment.",
+    "title": "Googlebot cannot fetch your CSS",
+    "why": "Googlebot must load stylesheets to render the page. Blocked CSS means it renders an unstyled page, which breaks layout-dependent content and the mobile-friendly assessment.",
+    "cause": "Either robots.txt disallows the asset path, or the stylesheet returns a 4xx/5xx when requested with a Googlebot user agent — commonly a CDN or WAF rule that treats bot traffic differently from browsers.",
+    "fix": "Allow the stylesheet path in robots.txt, or fix the error the asset returns.",
+    "how": [
+      "Look at the blocked list below — the reason column says whether it was robots.txt or an HTTP error.",
+      "For robots-disallow: add an Allow rule for the asset directory, e.g. `Allow: /assets/` or `Allow: /_next/static/`.",
+      "For http-error: request the asset yourself with a Googlebot user agent and compare against a browser request.",
+      "If they differ, the block is at your CDN or WAF — allowlist verified crawler user agents for static assets.",
+      "Confirm with Search Console's URL Inspection, which shows exactly which resources Google could not load."
+    ],
+    "verify": "URL Inspection → Test live URL → More info → Page resources lists everything Google could not fetch.",
+    "searchQuery": "Googlebot cannot load CSS robots.txt blocked resources rendering"
+  },
+  "JS_BLOCKED": {
+    "severity": "critical",
+    "category": "render",
+    "effort": "low",
+    "impact": "Googlebot cannot execute the application, so the DOM it indexes is empty or partial.",
+    "title": "Googlebot cannot fetch your JavaScript",
+    "why": "Googlebot cannot execute the application, so the rendered DOM it indexes will be empty or partial.",
+    "cause": "robots.txt disallows the script path, or the bundle returns an error to bot user agents. Framework build directories are the usual victims because they look like internal paths.",
+    "fix": "Allow the script paths in robots.txt — typically /_next/, /static/ or /assets/.",
+    "how": [
+      "Identify the blocked bundles in the list below.",
+      "Add an Allow rule for the build output directory. For Next.js that is `Allow: /_next/static/`.",
+      "Never disallow a directory that serves the JavaScript needed to render content.",
+      "If the reason is http-error, check your CDN or WAF for a rule that refuses bot user agents.",
+      "Re-scan and confirm the blocked count drops to zero."
+    ],
+    "verify": "URL Inspection → Test live URL → screenshot. An unstyled or empty screenshot means resources are still blocked.",
+    "searchQuery": "robots.txt blocking JavaScript bundle Googlebot rendering _next static"
+  },
+  "CLOAKING_SUSPECT": {
+    "severity": "critical",
+    "category": "parity",
+    "effort": "medium",
+    "impact": "Serving different content to crawlers violates Google's spam policies and risks manual action.",
+    "title": "Bots receive different content from browsers",
+    "why": "At least one bot received a page that differs substantially in length from the real-browser baseline, while returning the same successful status. Serving different content to crawlers violates Google's spam policies.",
+    "cause": "User-agent branching somewhere in the stack: an edge worker, a bot-management product, a personalisation layer, or A/B testing that buckets unknown agents differently.",
+    "fix": "Serve identical content to every user agent. If the difference comes from geo or A/B logic, exclude verified crawler user agents from it.",
+    "how": [
+      "Fetch the URL twice — once with a browser user agent, once with the bot user agent named below — and diff the two responses.",
+      "Trace which layer branches on user agent: CDN worker, WAF, server middleware or application code.",
+      "Remove the branch, or explicitly exclude verified crawler user agents so they receive the canonical version.",
+      "If the variance is genuinely geographic, make sure crawlers get the same version a user in that region would.",
+      "Re-scan and confirm the length delta drops below the 15% threshold."
+    ],
+    "verify": "curl -A '<bot UA>' <url> | wc -c and compare with a browser user agent.",
+    "searchQuery": "cloaking Google spam policy serving different content to Googlebot"
+  },
+  "HTTP_ERROR": {
+    "severity": "critical",
+    "category": "access",
+    "effort": "medium",
+    "impact": "There is nothing to index at this URL.",
+    "title": "Page returns an error status",
+    "why": "A 4xx or 5xx final status means there is nothing to index at this URL.",
+    "cause": "The route no longer exists, the page was removed without a redirect, or the server is failing on this path.",
+    "fix": "Fix the route, restore the page, or redirect the URL to its replacement.",
+    "how": [
+      "Check the status in the evidence below — 404/410 means missing, 5xx means the server failed.",
+      "If the page moved, add a 301 redirect to its new location.",
+      "If it is genuinely gone, return 410 and remove it from your sitemap and internal links.",
+      "If it is a 5xx, check server logs for that path — this is an application error, not an SEO one.",
+      "Remove the URL from the sitemap so crawl budget is not spent on it."
+    ],
+    "verify": "curl -I <url> and confirm the final status code.",
+    "searchQuery": "fix 404 500 error page SEO redirect or 410"
+  },
+  "FETCH_FAILED": {
+    "severity": "critical",
+    "category": "access",
+    "effort": "medium",
+    "impact": "Repeated failures cause crawlers to reduce how often they visit the whole site.",
+    "title": "The request never completed",
+    "why": "The connection timed out, was refused, or was reset. Crawlers give up quickly and treat repeated failures as a signal to reduce crawl rate across the site.",
+    "cause": "Server overload, an aggressive firewall or rate limiter, a DNS problem, or a TLS handshake that never completes.",
+    "fix": "Check server availability, firewall rules, and response time for this URL.",
+    "how": [
+      "Reproduce it: curl the URL from outside your network and time the response.",
+      "Check whether your WAF or rate limiter is dropping the connection rather than returning a status.",
+      "Look at server error logs around the time of the scan.",
+      "If it is intermittent, raise the rate limits for verified crawler traffic.",
+      "Re-scan once the endpoint responds consistently."
+    ],
+    "verify": "curl -v --max-time 15 <url> and watch where it stalls.",
+    "searchQuery": "server connection timeout refused crawler cannot reach page"
+  },
+  "DNS_FAIL": {
+    "severity": "critical",
+    "category": "access",
+    "effort": "low",
+    "impact": "No crawler can reach the URL at all.",
+    "title": "Hostname does not resolve",
+    "why": "No crawler can reach the URL at all — there is no server to connect to.",
+    "cause": "A missing or expired DNS record, a typo in the hostname, or a domain that has lapsed.",
+    "fix": "Fix the DNS record for this hostname.",
+    "how": [
+      "Run a DNS lookup for the hostname and confirm whether any record exists.",
+      "If the hostname is wrong, correct the URL in your sitemap and internal links.",
+      "If the record is missing, add the A/AAAA or CNAME record at your DNS provider.",
+      "Allow for propagation before re-testing.",
+      "Re-scan to confirm resolution."
+    ],
+    "verify": "nslookup <hostname> or dig <hostname>",
+    "searchQuery": "DNS record not resolving hostname NXDOMAIN fix"
+  },
+  "TLS_ERROR": {
+    "severity": "critical",
+    "category": "access",
+    "effort": "low",
+    "impact": "Modern crawlers refuse the connection entirely.",
+    "title": "TLS certificate problem",
+    "why": "Modern crawlers refuse connections to hosts with an invalid, expired or mismatched certificate.",
+    "cause": "An expired certificate, an incomplete chain that omits the intermediate, or a certificate that does not cover this hostname.",
+    "fix": "Renew the certificate and serve the full chain, making sure the hostname is covered.",
+    "how": [
+      "Check the expiry date and the names the certificate covers.",
+      "If it is expired, renew it and confirm automated renewal is actually running.",
+      "If the chain is incomplete, configure the server to send the intermediate certificate too.",
+      "If the hostname is not covered, reissue with the correct SAN entries.",
+      "Re-test with an external SSL checker, which sees the chain as a crawler would."
+    ],
+    "verify": "openssl s_client -connect host:443 -servername host and read the certificate chain.",
+    "searchQuery": "SSL certificate expired incomplete chain fix server configuration"
+  },
+  "REDIRECT_LOOP": {
+    "severity": "critical",
+    "category": "access",
+    "effort": "medium",
+    "impact": "The request is aborted and nothing is ever fetched.",
+    "title": "Redirect chain loops",
+    "why": "The chain returns to a URL it already visited, so the request is aborted and nothing is ever fetched.",
+    "cause": "Two rules fighting each other — typically a trailing-slash rule against a canonical-host rule, or an HTTPS redirect behind a proxy that does not forward the original protocol.",
+    "fix": "Fix the conflicting redirect rules.",
+    "how": [
+      "Follow the chain in the evidence below and find where it returns to a URL it already visited.",
+      "Look for two rules that disagree — for example one adding a trailing slash and another removing it.",
+      "If the loop is HTTP↔HTTPS, check that your proxy forwards X-Forwarded-Proto and the app reads it.",
+      "Collapse the rules so one canonical form wins, and redirect straight to it in a single hop.",
+      "Re-scan and confirm hops drop to 0 or 1."
+    ],
+    "verify": "curl -IL <url> and watch the Location headers repeat.",
+    "searchQuery": "redirect loop ERR_TOO_MANY_REDIRECTS trailing slash https fix"
+  },
+  "JS_ONLY_CONTENT": {
+    "severity": "high",
+    "category": "content",
+    "effort": "high",
+    "impact": "Every AI crawler sees an empty page. Googlebot indexes late and possibly partially.",
+    "title": "Content only exists after JavaScript runs",
+    "why": "None of GPTBot, ClaudeBot, PerplexityBot, CCBot or any other AI crawler executes JavaScript — they all receive this page's raw HTML, which is effectively empty. Googlebot does render, but on a delayed second pass and with a finite budget.",
+    "cause": "The page is client-rendered. With React, Next.js App Router, Vue or similar, the HTML shipped to the client can be a shell plus a JSON payload inside <script> tags, with no readable markup at all.",
+    "fix": "Server-render or pre-render the main content so it is present in the initial HTML response.",
+    "how": [
+      "Confirm the problem: curl the URL and search the output for a sentence from the page body. If it only appears inside a <script> tag, no non-rendering crawler can read it.",
+      "Next.js App Router: keep the content components as server components — do not mark the page or its content wrapper 'use client'.",
+      "Next.js Pages Router: use getStaticProps or getServerSideProps so the markup is in the HTML.",
+      "Plain React or Vue SPA: add SSR, or pre-render these routes at build time. For a content site, static generation is usually the right answer.",
+      "Whatever the approach, the test is the same: the article text must appear as real markup in `view-source`, not only inside a script payload.",
+      "Re-scan and confirm parity rises above 70%."
+    ],
+    "verify": "curl <url> | grep -o '<p[^>]*>' | wc -l — a content page with zero paragraph tags in raw HTML is invisible to AI crawlers.",
+    "searchQuery": "server side rendering vs client side rendering SEO AI crawlers cannot read JavaScript"
+  },
+  "WAF_BLOCK_AI": {
+    "severity": "high",
+    "category": "parity",
+    "effort": "medium",
+    "impact": "AI search engines cannot read or cite these pages.",
+    "title": "AI crawlers are blocked at the server",
+    "why": "At least one AI-tier bot received 401 or 403. AI search engines cannot read or cite pages they cannot fetch — this is separate from robots.txt and often nobody chose it deliberately.",
+    "cause": "A WAF, CDN or bot-management rule refusing unfamiliar user agents. Cloudflare's bot-fight and similar 'block AI scrapers' toggles do exactly this.",
+    "fix": "Allowlist the bot user agents at the WAF or CDN — or keep the block if excluding AI crawlers is intentional.",
+    "how": [
+      "Decide first whether you want AI crawlers to read this site. This may have been switched on deliberately.",
+      "If you do want them: in Cloudflare check Security → Bots and any 'Block AI Scrapers' setting, plus custom WAF rules matching user agent.",
+      "Add an allow rule for the specific user agents listed below rather than disabling bot protection wholesale.",
+      "Verify with curl -A '<bot UA>' <url> -I and confirm a 200.",
+      "Note that robots.txt and the WAF are independent — allowing a bot in robots.txt does nothing if the edge refuses it."
+    ],
+    "verify": "curl -A 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot' -I <url>",
+    "searchQuery": "Cloudflare blocking GPTBot ClaudeBot PerplexityBot 403 allow AI crawlers"
+  },
+  "WAF_BLOCK_SEARCH": {
+    "severity": "high",
+    "category": "parity",
+    "effort": "medium",
+    "impact": "Direct ranking loss for any affected search crawler.",
+    "title": "Search crawlers are blocked at the server",
+    "why": "At least one search-tier bot received 401 or 403. If the affected bot is a primary indexing crawler this is direct ranking loss and usually an accidental WAF rule.",
+    "cause": "A firewall, rate limiter or bot-management rule catching crawler traffic — often triggered by crawl bursts rather than by user agent.",
+    "fix": "Allowlist verified search crawler user agents at the WAF or CDN.",
+    "how": [
+      "Check which bot is affected below — the fix is urgent for Googlebot or Bingbot, less so for niche crawlers.",
+      "In your CDN or WAF, add an allow rule for that crawler ahead of any blocking rules.",
+      "Prefer verification by reverse DNS over user agent alone, since user agents are trivially spoofed.",
+      "Check rate limits too — a 429 or 403 under burst load looks identical to a deliberate block.",
+      "Confirm with Search Console's URL Inspection for Google's crawlers."
+    ],
+    "verify": "URL Inspection → Test live URL. A 'Page fetch: Failed' result confirms it.",
+    "searchQuery": "WAF blocking Googlebot 403 allowlist verified crawler reverse DNS"
+  },
+  "CHALLENGE_PAGE": {
+    "severity": "high",
+    "category": "access",
+    "effort": "medium",
+    "impact": "Crawlers index the challenge page instead of your content, and your own logs show a 200.",
+    "title": "Bots receive a bot-challenge interstitial",
+    "why": "The crawler indexes the challenge page rather than your content. Your own logs show a 200, so this failure is invisible without inspecting the response body.",
+    "cause": "A JavaScript or CAPTCHA challenge from Cloudflare, hCaptcha, DataDome or similar, served to agents the edge does not recognise.",
+    "fix": "Exempt verified crawler user agents from the challenge in your WAF or bot-management rules.",
+    "how": [
+      "Identify the vendor from the evidence below.",
+      "In the relevant dashboard, create a rule that skips the challenge for verified search and AI crawler traffic.",
+      "Cloudflare: Security → WAF → custom rules, action Skip, matching known bots.",
+      "Do not rely on user agent alone for anything security-sensitive — use the vendor's verified-bot category where available.",
+      "Re-scan and confirm the interstitial is gone."
+    ],
+    "verify": "curl -A '<bot UA>' <url> | head -40 — look for 'Just a moment' or a challenge script.",
+    "searchQuery": "Cloudflare challenge page blocking search crawlers skip rule verified bots"
+  },
+  "SOFT_404": {
+    "severity": "high",
+    "category": "indexability",
+    "effort": "medium",
+    "impact": "Wastes crawl budget and dilutes index quality across the site.",
+    "title": "Not-found page returns status 200",
+    "why": "Search engines waste crawl budget on pages that look like content but are not, and index quality suffers across the whole site.",
+    "cause": "A single-page app or catch-all route rendering a 'not found' view while the server still returns 200, because the routing decision happens in the client.",
+    "fix": "Return a real 404 or 410 status for missing pages.",
+    "how": [
+      "Find the route that renders the not-found view.",
+      "Make the server return a 404 status alongside it — in Next.js, the notFound() helper does this.",
+      "For a client-only SPA, move the existence check to the server or to an edge function.",
+      "Remove these URLs from your sitemap.",
+      "Confirm with curl -I that the status is 404, not 200."
+    ],
+    "verify": "curl -I <url> — the status line must not be 200 for a missing page.",
+    "searchQuery": "soft 404 return proper status code single page app SEO"
+  },
+  "RATE_LIMITED": {
+    "severity": "high",
+    "category": "access",
+    "effort": "medium",
+    "impact": "Crawl budget is throttled, so fewer pages get crawled per visit.",
+    "title": "A bot was rate limited",
+    "why": "A 429 response tells crawlers to slow down. Sustained throttling shrinks how much of the site gets crawled.",
+    "cause": "A rate limit tuned for human traffic, applied to crawlers that legitimately request many pages in sequence.",
+    "fix": "Raise rate limits for verified crawler user agents, or serve them from cache.",
+    "how": [
+      "Find the rate-limiting layer — CDN, reverse proxy or application middleware.",
+      "Raise or exempt the limit for verified crawler traffic.",
+      "Make sure Retry-After is sent when you do throttle, so crawlers back off politely instead of retrying hard.",
+      "Consider serving crawlers from cache, which removes the load concern entirely.",
+      "Re-scan and confirm no bot receives a 429."
+    ],
+    "verify": "Watch for 429 responses in your access log filtered by crawler user agent.",
+    "searchQuery": "429 rate limiting Googlebot crawl budget Retry-After configuration"
+  },
+  "RENDER_TIMEOUT": {
+    "severity": "high",
+    "category": "render",
+    "effort": "high",
+    "impact": "Googlebot's renderer has a finite budget — a slow page gets indexed in whatever state it reached.",
+    "title": "Page did not finish rendering in time",
+    "why": "Googlebot's renderer has a finite budget too. A page that needs more time than the budget gets indexed in whatever state it reached.",
+    "cause": "A long network waterfall, render-blocking scripts, or a page that never reaches network idle because of polling or an open websocket.",
+    "fix": "Reduce render-blocking scripts and shorten the network waterfall before first meaningful paint.",
+    "how": [
+      "Profile the page in Chrome DevTools with network throttling on.",
+      "Move non-critical scripts to defer or async.",
+      "Cut the number of requests needed before content appears.",
+      "If the page polls or holds a websocket open, it may never reach network idle — make sure content renders before that starts.",
+      "Re-scan and confirm the render completes without falling back."
+    ],
+    "verify": "Lighthouse, or URL Inspection → Test live URL and check the rendered screenshot.",
+    "searchQuery": "Googlebot render budget timeout JavaScript SEO slow page rendering"
+  },
+  "REDIRECT_CHAIN": {
+    "severity": "medium",
+    "category": "access",
+    "effort": "low",
+    "impact": "Each hop costs crawl budget and dilutes link signals.",
+    "title": "Redirect chain has multiple hops",
+    "why": "Every hop costs crawl budget and dilutes link signals, and some crawlers stop following after a few.",
+    "cause": "Redirect rules layered over time — http→https, then non-www→www, then a path rewrite, each adding a hop.",
+    "fix": "Point the first redirect straight at the final destination.",
+    "how": [
+      "Read the chain in the evidence below.",
+      "Rewrite the first rule so it lands on the final URL in one hop.",
+      "Order rules so protocol, host and path normalisation happen in a single redirect.",
+      "Update internal links and sitemap entries to point at the final URL directly.",
+      "Re-scan and confirm hops drop to 1."
+    ],
+    "verify": "curl -IL <url> and count the Location headers.",
+    "searchQuery": "redirect chain multiple hops SEO consolidate single redirect"
+  },
+  "CANONICAL_MISMATCH": {
+    "severity": "medium",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "This URL may be dropped from the index in favour of the canonical target.",
+    "title": "Canonical points to a different page on this host",
+    "why": "The page tells search engines to index a different URL instead of itself. If that is unintentional, this URL disappears from the index.",
+    "cause": "A hardcoded canonical in a shared template, or a canonical built from the wrong variable so every page in a section points at one URL.",
+    "fix": "Confirm this is deliberate — otherwise make the canonical self-referential.",
+    "how": [
+      "Compare the canonical in the evidence with this page's own URL.",
+      "If this page is a genuine duplicate, the canonical is correct — leave it.",
+      "If not, fix the template so the canonical is built from the current page's URL.",
+      "Watch for a canonical pointing at a section index, which is the classic template bug.",
+      "Re-scan and confirm the canonical state reads 'self'."
+    ],
+    "verify": "View source and compare the canonical link with the address bar.",
+    "searchQuery": "canonical tag pointing to wrong URL template bug self-referencing canonical"
+  },
+  "CANONICAL_CROSS_DOMAIN": {
+    "severity": "medium",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "Search engines are told to credit a different site entirely.",
+    "title": "Canonical points to another domain",
+    "why": "Search engines are told to credit a different site entirely. This is almost always a template or migration bug.",
+    "cause": "A canonical built from a hardcoded base URL that still points at the old domain after a migration, or copied from a staging environment.",
+    "fix": "Point the canonical at this page on this domain.",
+    "how": [
+      "Find where the canonical base URL is configured.",
+      "Replace the hardcoded domain with the current host, or build it from the request.",
+      "Search the codebase for the old domain to catch other references.",
+      "If the cross-domain canonical is deliberate syndication, confirm that is the intent.",
+      "Re-scan and confirm the canonical resolves to this domain."
+    ],
+    "verify": "View source and check the hostname in the canonical link.",
+    "searchQuery": "cross domain canonical wrong domain after migration fix"
+  },
+  "THIN_CONTENT": {
+    "severity": "medium",
+    "category": "content",
+    "effort": "medium",
+    "impact": "Crawlers cannot establish what the page is about.",
+    "title": "Very little content in the raw HTML",
+    "why": "There is not enough text for a crawler to establish what the page is about, and AI crawlers see only this raw HTML.",
+    "cause": "Either the page genuinely has little content, or the content exists but is injected by JavaScript — check the parity number before treating this as an editorial problem.",
+    "fix": "Expand the page, or consolidate it into a more substantial one.",
+    "how": [
+      "Check the parity figure first. If parity is near 0%, this is a rendering problem, not a content problem — fix JS_ONLY_CONTENT instead.",
+      "If the raw HTML genuinely is thin, expand the page to cover the topic properly.",
+      "Consider merging several thin pages into one stronger page and redirecting the rest.",
+      "Make sure the substantive content is server-rendered.",
+      "Re-scan and confirm raw word count clears the threshold."
+    ],
+    "verify": "curl <url> | sed 's/<[^>]*>/ /g' | wc -w gives a rough raw word count.",
+    "searchQuery": "thin content SEO consolidate pages word count guidance"
+  },
+  "SLOW_TTFB": {
+    "severity": "medium",
+    "category": "access",
+    "effort": "medium",
+    "impact": "Crawl rate is tied to server response time — slow responses mean fewer pages crawled per visit.",
+    "title": "Slow time to first byte",
+    "why": "Crawl rate is tied to how fast the server responds. Slow responses mean fewer pages crawled per visit.",
+    "cause": "Uncached server-side rendering, slow database queries, a cold serverless function, or an origin far from the requesting region.",
+    "fix": "Add caching or a CDN in front of this route, or profile the server-side work it does.",
+    "how": [
+      "Measure where the time goes — DNS, connection, TLS, or server processing.",
+      "If it is server processing, profile the route and cache the expensive part.",
+      "Put a CDN in front of it so repeat requests are served from the edge.",
+      "For serverless, watch for cold starts on infrequently hit routes.",
+      "Re-scan and confirm TTFB drops below 500ms."
+    ],
+    "verify": "curl -w '%{time_starttransfer}\\n' -o /dev/null -s <url>",
+    "searchQuery": "improve time to first byte TTFB caching CDN server response time"
+  },
+  "JS_FATAL_ERROR": {
+    "severity": "medium",
+    "category": "render",
+    "effort": "medium",
+    "impact": "An exception can halt hydration part-way, leaving the rendered DOM incomplete.",
+    "title": "Uncaught JavaScript error during render",
+    "why": "An exception can halt hydration part-way, leaving the rendered DOM incomplete for crawlers that do execute JavaScript.",
+    "cause": "An error thrown during hydration or initial render — often a browser API used without a guard, or a hydration mismatch between server and client markup.",
+    "fix": "Fix the exception — check the console error samples in the detail drawer.",
+    "how": [
+      "Read the error samples in the Technical section of this URL's detail.",
+      "Reproduce it in a browser with the console open.",
+      "Guard any use of window, document or localStorage that runs during server rendering.",
+      "For hydration mismatches, make sure server and client render the same markup — dates and random values are common culprits.",
+      "Re-scan and confirm the uncaught error count is zero."
+    ],
+    "verify": "Open the page with DevTools console open and reload.",
+    "searchQuery": "React hydration error uncaught exception SSR mismatch fix"
+  },
+  "PARTIAL_PARITY": {
+    "severity": "medium",
+    "category": "content",
+    "effort": "high",
+    "impact": "Non-rendering crawlers see only part of the page.",
+    "title": "Some content only appears after JavaScript",
+    "why": "Non-rendering crawlers see part of the page. What they miss is invisible to every AI search engine.",
+    "cause": "A hybrid page — some content server-rendered, the rest fetched or expanded client-side. Tabs, accordions and 'load more' sections are typical.",
+    "fix": "Move the remaining client-rendered content into the server response.",
+    "how": [
+      "Use the diff viewer to see exactly which text only exists after JavaScript runs.",
+      "Server-render that content too, even if it starts visually collapsed — hidden text in the HTML is still readable by crawlers.",
+      "Avoid fetching primary content client-side after mount.",
+      "Paginated or infinite-scroll content needs crawlable server-rendered links to each page.",
+      "Re-scan and confirm parity rises above 70%."
+    ],
+    "verify": "Enable HTML capture in Settings, re-scan, then use the diff viewer on this URL.",
+    "searchQuery": "partially client rendered content SEO tabs accordion crawlable"
+  },
+  "DUPLICATE_TITLE": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Pages compete with each other and search engines cannot tell them apart.",
+    "title": "Title is duplicated across scanned URLs",
+    "why": "Identical titles make pages compete with each other and give search engines no way to tell them apart.",
+    "cause": "A template emitting a site-wide default title instead of a page-specific one, often because the page data had not loaded when the title was computed.",
+    "fix": "Write a unique, descriptive title for each page.",
+    "how": [
+      "Find the pages sharing this title from the affected URL list.",
+      "Fix the template so the title comes from page-specific data.",
+      "If the title is generated client-side, make sure it is also present in the server-rendered HTML.",
+      "Keep titles roughly 15–65 characters so they are not truncated.",
+      "Re-scan and confirm the duplicate count drops."
+    ],
+    "verify": "Compare view-source titles across two of the affected URLs.",
+    "searchQuery": "duplicate title tags across pages SEO unique titles template"
+  },
+  "DUPLICATE_H1": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "low",
+    "impact": "The strongest on-page topic signal is blurred across pages.",
+    "title": "H1 is duplicated across scanned URLs",
+    "why": "The primary heading is the strongest on-page topic signal. Repeating it blurs what each page is about.",
+    "cause": "The H1 rendering a site or section name rather than the page's own subject.",
+    "fix": "Give each page an H1 that describes that page specifically.",
+    "how": [
+      "Identify the affected pages below.",
+      "Change the template so the H1 uses the page's own title, not a section or brand name.",
+      "Keep exactly one H1 per page.",
+      "Make sure the H1 is in the server-rendered HTML.",
+      "Re-scan and confirm the duplicates are gone."
+    ],
+    "verify": "curl <url> | grep -o '<h1[^>]*>[^<]*' on two affected URLs.",
+    "searchQuery": "duplicate H1 across pages SEO unique heading per page"
+  },
+  "MIXED_CONTENT": {
+    "severity": "medium",
+    "category": "render",
+    "effort": "low",
+    "impact": "Browsers and Googlebot's renderer block insecure subresources, so they never load.",
+    "title": "HTTPS page loads HTTP subresources",
+    "why": "Browsers and Googlebot's renderer block insecure subresources, so those assets never load during rendering.",
+    "cause": "Hardcoded http:// URLs in templates, CSS or third-party embeds, left behind after an HTTPS migration.",
+    "fix": "Change the resource URLs to https, or make them protocol-relative.",
+    "how": [
+      "Find the offending URLs in the evidence below.",
+      "Change http:// to https:// wherever they are defined.",
+      "Search templates, stylesheets and the database for remaining http:// asset references.",
+      "If a third-party host has no HTTPS version, replace or self-host the asset.",
+      "Re-scan and confirm no mixed content remains."
+    ],
+    "verify": "Open the page with DevTools console open and look for mixed-content warnings.",
+    "searchQuery": "mixed content warning https page loading http resources fix"
+  },
+  "NO_H1": {
+    "severity": "low",
+    "category": "content",
+    "effort": "low",
+    "impact": "The clearest statement of the page's topic is missing from the raw HTML.",
+    "title": "No H1 in the raw HTML",
+    "why": "The H1 is the clearest statement of what the page is about, and non-rendering crawlers only see the raw HTML.",
+    "cause": "Either the page has no H1 at all, or it is rendered client-side and so absent from the initial response.",
+    "fix": "Add a single descriptive H1 to the server-rendered markup.",
+    "how": [
+      "Check whether an H1 exists in the browser but not in view-source — if so this is a rendering problem.",
+      "Add one descriptive H1 near the top of the main content.",
+      "Do not use the site name; describe this page's subject.",
+      "Keep exactly one H1 per page.",
+      "Re-scan and confirm it is detected."
+    ],
+    "verify": "curl <url> | grep -c '<h1'",
+    "searchQuery": "missing H1 heading SEO best practice one H1 per page"
+  },
+  "MULTIPLE_H1": {
+    "severity": "low",
+    "category": "content",
+    "effort": "low",
+    "impact": "The page's primary topic becomes ambiguous.",
+    "title": "More than one H1",
+    "why": "Multiple top-level headings make the page's primary topic ambiguous.",
+    "cause": "A layout that wraps several sections, each emitting its own H1, or a component reused as both page and section heading.",
+    "fix": "Keep one H1 and demote the others to H2.",
+    "how": [
+      "List the H1s from the evidence below.",
+      "Keep the one that describes the whole page.",
+      "Demote the rest to H2 or H3 so the hierarchy reads top-down.",
+      "Check shared components that might emit an H1 in more than one place.",
+      "Re-scan and confirm the count is one."
+    ],
+    "verify": "curl <url> | grep -c '<h1'",
+    "searchQuery": "multiple H1 tags on one page SEO heading hierarchy"
+  },
+  "MISSING_TITLE": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "No headline in search results and no fallback for share cards.",
+    "title": "No title element",
+    "why": "The title is the headline in every search result and the fallback for every share card.",
+    "cause": "A template that omits the title, or one that sets it client-side only.",
+    "fix": "Add a unique title element.",
+    "how": [
+      "Add a <title> to the document head in the server-rendered output.",
+      "Build it from page data so it is unique.",
+      "Keep it roughly 15–65 characters.",
+      "If your framework sets it client-side, make sure it is also in the initial HTML.",
+      "Re-scan and confirm the title is detected."
+    ],
+    "verify": "curl <url> | grep -o '<title>[^<]*'",
+    "searchQuery": "missing title tag SEO how to set page title server rendered"
+  },
+  "TITLE_LENGTH": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Very long titles are truncated in results; very short ones carry little information.",
+    "title": "Title length is outside the useful range",
+    "why": "Very short titles carry little information; very long ones get truncated in results.",
+    "cause": "A template appending a long brand suffix to an already-descriptive title.",
+    "fix": "Rewrite the title to roughly 15–65 characters.",
+    "how": [
+      "Check the current length in the evidence below.",
+      "Trim the brand suffix, or shorten it — a pipe and the site name is usually enough.",
+      "Put the distinctive words first so they survive truncation.",
+      "Keep it descriptive rather than keyword-stuffed.",
+      "Re-scan to confirm."
+    ],
+    "verify": "Count the characters of the title in view-source.",
+    "searchQuery": "title tag length best practice characters truncation search results"
+  },
+  "MISSING_META_DESC": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Search engines generate a snippet from page text instead, often poorly.",
+    "title": "No meta description",
+    "why": "Search engines generate a snippet from page text instead, which is often a poor summary.",
+    "cause": "The template omits it, or the CMS field was left blank.",
+    "fix": "Add a meta description of roughly 50–160 characters.",
+    "how": [
+      "Add a meta description to the document head.",
+      "Write it as a summary a person would want to click, not a keyword list.",
+      "Keep it roughly 50–160 characters.",
+      "Make it unique per page.",
+      "Re-scan to confirm."
+    ],
+    "verify": "curl <url> | grep 'name=\"description\"'",
+    "searchQuery": "meta description best practice length unique per page"
+  },
+  "NOT_IN_SITEMAP": {
+    "severity": "low",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "Slower discovery and re-crawling of this URL.",
+    "title": "URL is not in any discovered sitemap",
+    "why": "Sitemaps are the fastest way for crawlers to discover and re-check a URL.",
+    "cause": "The sitemap generator misses this route, or the page was added after the sitemap was last built.",
+    "fix": "Add the URL to your sitemap and reference the sitemap in robots.txt.",
+    "how": [
+      "Check whether the sitemap is generated automatically and why this route is excluded.",
+      "Add the route, or fix the generator's source of URLs.",
+      "Make sure the sitemap is regenerated when content changes.",
+      "Reference it from robots.txt with a Sitemap: line.",
+      "Re-scan and confirm membership."
+    ],
+    "verify": "Fetch /sitemap.xml and search for the URL.",
+    "searchQuery": "XML sitemap missing URLs generate sitemap best practice"
+  },
+  "NO_SITEMAP": {
+    "severity": "low",
+    "category": "indexability",
+    "effort": "medium",
+    "impact": "Crawlers discover pages only by following links, which is slower and less complete.",
+    "title": "No sitemap found for this domain",
+    "why": "Without a sitemap, crawlers discover pages only by following links, which is slower and less complete — especially damaging when internal links are client-rendered.",
+    "cause": "No sitemap has been published, or it exists at a non-standard path that is not referenced in robots.txt.",
+    "fix": "Publish a sitemap.xml and add a Sitemap: line to robots.txt.",
+    "how": [
+      "Generate a sitemap — most frameworks have a built-in route or plugin for this.",
+      "Serve it at /sitemap.xml, or reference its real location from robots.txt.",
+      "Add `Sitemap: https://yourdomain/sitemap.xml` to robots.txt.",
+      "Submit it in Search Console and Bing Webmaster Tools.",
+      "Re-scan and confirm it is discovered."
+    ],
+    "verify": "Fetch /robots.txt and look for a Sitemap: directive, then fetch that URL.",
+    "searchQuery": "create XML sitemap robots.txt sitemap directive submit search console"
+  },
+  "JSONLD_INVALID": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Invalid structured data is discarded entirely, losing rich-result eligibility.",
+    "title": "A JSON-LD block does not parse",
+    "why": "Invalid structured data is discarded entirely, so any rich-result eligibility is lost.",
+    "cause": "Unescaped quotes or newlines from interpolated content, or a trailing comma.",
+    "fix": "Fix the JSON syntax.",
+    "how": [
+      "Copy the JSON-LD block from view-source into a JSON validator.",
+      "The usual cause is unescaped content interpolated into a string — serialise with JSON.stringify rather than building the string by hand.",
+      "Watch for trailing commas, which are valid JavaScript but not valid JSON.",
+      "Re-test with Google's Rich Results Test.",
+      "Re-scan and confirm the block parses."
+    ],
+    "verify": "Google Rich Results Test, or paste the block into any JSON validator.",
+    "searchQuery": "JSON-LD structured data invalid syntax error rich results test"
+  },
+  "JSONLD_MISSING": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "medium",
+    "impact": "Search engines and AI systems must infer the page's entities from prose.",
+    "title": "No structured data",
+    "why": "Structured data is how search engines and AI systems read a page's entities without guessing from prose.",
+    "cause": "No JSON-LD has been added to this template.",
+    "fix": "Add JSON-LD appropriate to the page type — Article, Product, FAQPage, Organization.",
+    "how": [
+      "Pick the schema type that matches the page: Article for content, Product for commerce, FAQPage for Q&A.",
+      "Add a JSON-LD script block to the head, built from page data.",
+      "Include the properties that type marks as required.",
+      "Validate with the Rich Results Test.",
+      "Re-scan and confirm it is detected."
+    ],
+    "verify": "Google Rich Results Test on the live URL.",
+    "searchQuery": "add JSON-LD structured data schema.org article product page"
+  },
+  "IMG_NO_ALT": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Text-only crawlers and screen readers have no description of the image.",
+    "title": "Images without alt text",
+    "why": "Alt text is the only description of an image available to text-only crawlers and screen readers.",
+    "cause": "The alt attribute was omitted rather than deliberately left empty.",
+    "fix": "Add descriptive alt attributes; use alt=\"\" only for genuinely decorative images.",
+    "how": [
+      "Find the images missing alt from the count below.",
+      "Describe what the image conveys, not what it looks like.",
+      "For purely decorative images use alt=\"\" — that is explicit and correct.",
+      "If images come from a CMS, make the alt field required.",
+      "Re-scan to confirm."
+    ],
+    "verify": "curl <url> | grep -c '<img' and compare with the count of alt attributes.",
+    "searchQuery": "image alt text SEO accessibility decorative images empty alt"
+  },
+  "HREFLANG_INVALID": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "medium",
+    "impact": "Invalid or non-reciprocal hreflang is ignored, so the wrong language version is served.",
+    "title": "hreflang annotations are invalid or not reciprocal",
+    "why": "Non-reciprocal or malformed hreflang is ignored entirely, so the wrong language version gets served in results.",
+    "cause": "An invalid language-region code, or a set where pages do not all point back at each other including themselves.",
+    "fix": "Use valid language-region codes and make every alternate point back to this page.",
+    "how": [
+      "Check the codes in the evidence — they must be valid ISO language and region codes, e.g. en-GB not en-UK.",
+      "Every page in the set must list every other page, including itself.",
+      "Add an x-default entry for the fallback version.",
+      "Use absolute URLs in hreflang links.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Compare the hreflang blocks on two pages in the set — each must reference the other and itself.",
+    "searchQuery": "hreflang implementation reciprocal self referencing x-default validation"
+  },
+  "FEW_INTERNAL_LINKS": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "medium",
+    "impact": "AI crawlers discover pages only through raw-HTML links — a page with none is a dead end.",
+    "title": "Very few internal links in the raw HTML",
+    "why": "AI crawlers discover pages only through links present in raw HTML. A page with none is a dead end for them, and it passes no signals onward.",
+    "cause": "Navigation and related-content links rendered client-side, so the initial HTML contains no anchors at all.",
+    "fix": "Add server-rendered links to related pages.",
+    "how": [
+      "Check whether links exist in the browser but not in view-source — that means they are client-rendered.",
+      "Server-render the primary navigation and any related-content links.",
+      "Use real <a href> elements — a div with a click handler is not a link to a crawler.",
+      "Add contextual links to related pages within the content itself.",
+      "Re-scan and confirm the raw link count rises."
+    ],
+    "verify": "curl <url> | grep -c '<a href' — a content page with zero is a dead end.",
+    "searchQuery": "internal linking SEO client side rendered navigation crawlable links"
+  },
+  "SOCIAL_PREVIEW_BROKEN": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Links shared to social platforms and chat apps render with no title, description or image.",
+    "title": "Share cards will render blank",
+    "why": "A social bot is blocked, or the page has no Open Graph tags, so links shared to it show no title, description or image.",
+    "cause": "Missing og: tags, or a WAF refusing the social platforms' crawlers.",
+    "fix": "Add og:title, og:description and og:image, and allow the social bot user agents.",
+    "how": [
+      "Add og:title, og:description, og:image and og:url to the head.",
+      "og:image should be an absolute URL, at least 1200×630.",
+      "If bots are blocked, allowlist facebookexternalhit, Twitterbot, LinkedInBot, Slackbot and Discordbot at your WAF.",
+      "Note these tags must be server-rendered — social crawlers do not run JavaScript.",
+      "Test with each platform's own card debugger."
+    ],
+    "verify": "Paste the URL into a platform's card debugger, or curl -A 'Twitterbot/1.0' <url> | grep 'og:'",
+    "searchQuery": "open graph tags share card not showing image og:image debugger"
+  }
+}

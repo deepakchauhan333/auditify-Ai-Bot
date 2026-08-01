@@ -1,0 +1,306 @@
+{
+  "MISSING_VIEWPORT": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Mobile-first indexing evaluates the page as a desktop layout on a phone screen.",
+    "title": "No mobile viewport meta tag",
+    "why": "Google indexes mobile-first. Without a viewport tag the page is rendered at desktop width on a mobile viewport, which fails the mobile-friendly assessment regardless of how the CSS is written.",
+    "cause": "The viewport meta tag was never added to the document head, or a framework layout omits it on some routes.",
+    "fix": "Add the standard viewport meta tag to the document head.",
+    "how": [
+      "Add `<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">` to the head.",
+      "In Next.js App Router, export the `viewport` object from the root layout.",
+      "Do not set maximum-scale or user-scalable=no — that blocks pinch-zoom and is an accessibility failure.",
+      "Check every layout, not just the one you edited.",
+      "Re-scan to confirm."
+    ],
+    "verify": "curl <url> | grep 'name=\"viewport\"'",
+    "searchQuery": "viewport meta tag mobile first indexing width device-width"
+  },
+  "MISSING_LANG": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Search engines and screen readers cannot reliably determine the page language.",
+    "title": "No language declared on the html element",
+    "why": "The lang attribute tells search engines and screen readers which language the page is in. Without it both have to guess, which affects language targeting and pronunciation.",
+    "cause": "The html element has no lang attribute, or it carries a placeholder value from a template.",
+    "fix": "Set a valid lang attribute on the html element.",
+    "how": [
+      "Add `lang` to the html element, e.g. `<html lang=\"en\">`.",
+      "Use a region only when it matters — `en-GB` versus `en-US` for spelling and currency.",
+      "For multilingual sites, set it per page from the page's own locale.",
+      "Pair it with hreflang if you serve several languages.",
+      "Re-scan to confirm."
+    ],
+    "verify": "curl <url> | grep -o '<html[^>]*'",
+    "searchQuery": "html lang attribute SEO accessibility language declaration"
+  },
+  "MISSING_CHARSET": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Non-ASCII characters may be misdecoded, corrupting text for crawlers.",
+    "title": "No character encoding declared",
+    "why": "Without a declared encoding the browser and crawlers have to guess, which can corrupt accented characters, currency symbols and non-Latin scripts.",
+    "cause": "Neither a meta charset tag nor a charset parameter on the Content-Type response header.",
+    "fix": "Declare UTF-8, either in the head or on the Content-Type header.",
+    "how": [
+      "Add `<meta charset=\"utf-8\">` as the first element in the head.",
+      "Or set `Content-Type: text/html; charset=utf-8` on the response.",
+      "The meta tag must appear within the first 1024 bytes of the document.",
+      "Make sure the files are actually saved as UTF-8.",
+      "Re-scan to confirm."
+    ],
+    "verify": "curl -I <url> | grep -i content-type, then check view-source for meta charset.",
+    "searchQuery": "meta charset utf-8 declaration html encoding best practice"
+  },
+  "HEADING_SKIP": {
+    "severity": "low",
+    "category": "content",
+    "effort": "low",
+    "impact": "The document outline is harder for crawlers and screen readers to follow.",
+    "title": "Heading levels skip a rank",
+    "why": "Headings describe the page's structure. Jumping from h1 to h3 leaves a gap in the outline, which makes the hierarchy harder to interpret for both crawlers and assistive technology.",
+    "cause": "Headings chosen for their visual size rather than their place in the document structure.",
+    "fix": "Use consecutive heading levels and style them with CSS.",
+    "how": [
+      "Look at the skipped transitions in the evidence below.",
+      "Change the heading levels so they descend one step at a time.",
+      "If the change is for appearance, use a CSS class instead of a different heading level.",
+      "Keep one h1, then h2 for sections, h3 for subsections.",
+      "Re-scan to confirm."
+    ],
+    "verify": "Run an accessibility audit in Lighthouse, which reports heading order.",
+    "searchQuery": "heading hierarchy h1 h2 h3 skipping levels accessibility SEO"
+  },
+  "NO_COMPRESSION": {
+    "severity": "medium",
+    "category": "access",
+    "effort": "low",
+    "impact": "Every crawl costs several times more bandwidth and time than it needs to.",
+    "title": "HTML is served uncompressed",
+    "why": "Text compresses by roughly 70–80%. Serving it raw makes every crawl slower and more expensive, which directly reduces how many pages get crawled per visit.",
+    "cause": "Compression is not enabled at the server or CDN, or the response is being served in a way that bypasses it.",
+    "fix": "Enable Brotli or gzip compression for text responses.",
+    "how": [
+      "Enable compression at the CDN first — that is usually a single toggle.",
+      "If you serve from origin, enable it there: gzip/brotli in nginx, compression middleware in Node.",
+      "Compress HTML, CSS, JS, JSON and SVG. Do not compress images or video.",
+      "Confirm the response carries a Content-Encoding header.",
+      "Re-scan to confirm."
+    ],
+    "verify": "curl -H 'Accept-Encoding: br,gzip' -I <url> | grep -i content-encoding",
+    "searchQuery": "enable gzip brotli compression nginx cdn html response"
+  },
+  "HTTP1_ONLY": {
+    "severity": "low",
+    "category": "access",
+    "effort": "medium",
+    "impact": "Slower page loads from head-of-line blocking on many small assets.",
+    "title": "Server does not negotiate HTTP/2",
+    "why": "HTTP/2 multiplexes many requests over one connection. On HTTP/1.1 a page with many assets is throttled by connection limits, which slows rendering for crawlers as well as users.",
+    "cause": "The origin or CDN is not configured for HTTP/2, or ALPN negotiation is not offering it.",
+    "fix": "Enable HTTP/2 at the edge or origin.",
+    "how": [
+      "If you use a CDN, HTTP/2 is usually on by default — check that requests actually terminate there.",
+      "For nginx, add `http2` to the listen directive on the TLS port.",
+      "HTTP/2 requires HTTPS in practice, so confirm TLS is correctly configured first.",
+      "Consider HTTP/3 too once HTTP/2 is working.",
+      "Re-scan to confirm the negotiated protocol."
+    ],
+    "verify": "curl -I --http2 <url> -o /dev/null -w '%{http_version}\\n'",
+    "searchQuery": "enable HTTP/2 nginx cloudflare ALPN configuration"
+  },
+  "NO_CACHE_HEADERS": {
+    "severity": "low",
+    "category": "access",
+    "effort": "medium",
+    "impact": "Every crawl re-fetches the full page, spending crawl budget on unchanged content.",
+    "title": "Caching is disabled for this page",
+    "why": "With no-store or no cache headers at all, crawlers and CDNs must re-fetch the full page every time, spending crawl budget on content that has not changed.",
+    "cause": "A framework default applying no-store site-wide, or a header intended for authenticated routes applied to public pages too.",
+    "fix": "Set a sensible Cache-Control for public pages and support conditional requests.",
+    "how": [
+      "Reserve no-store for genuinely private, per-user responses.",
+      "For public content use something like `Cache-Control: public, max-age=0, s-maxage=3600, stale-while-revalidate=86400`.",
+      "Send ETag or Last-Modified so crawlers can make conditional requests and receive 304s.",
+      "Check whether the header comes from your framework, your CDN, or both.",
+      "Re-scan to confirm."
+    ],
+    "verify": "curl -I <url> | grep -i -E 'cache-control|etag|last-modified'",
+    "searchQuery": "cache-control header public pages s-maxage stale-while-revalidate SEO"
+  },
+  "LOW_TEXT_RATIO": {
+    "severity": "medium",
+    "category": "content",
+    "effort": "high",
+    "impact": "Almost all of the transferred bytes are markup and scripts rather than content.",
+    "title": "Very little of the page is actual text",
+    "why": "Almost all of the bytes are markup, inline scripts or embedded data rather than readable content. Where that data is the page content in JSON form, non-rendering crawlers get nothing usable from a large download.",
+    "cause": "Typically a client-rendered framework embedding its state as a JSON payload inside script tags — the text exists in the response but not as markup.",
+    "fix": "Server-render the content so the transferred bytes are mostly readable markup.",
+    "how": [
+      "Check the parity figure for this URL first — a very low text ratio alongside near-zero parity is the same underlying problem.",
+      "Server-render the main content so it appears as real markup.",
+      "Trim inline JSON payloads to what the client genuinely needs for hydration.",
+      "Move large inline scripts to external cacheable files.",
+      "Re-scan and compare the ratio."
+    ],
+    "verify": "Compare the byte size of the response against the word count of its readable text.",
+    "searchQuery": "text to html ratio client side rendering JSON payload SEO"
+  },
+  "LARGE_HTML": {
+    "severity": "low",
+    "category": "access",
+    "effort": "medium",
+    "impact": "Slower fetch and parse for every crawl, and Google truncates very large documents.",
+    "title": "HTML document is very large",
+    "why": "A large document is slower to fetch and parse on every crawl. Google also truncates extremely large HTML files, so content past the cut-off is never seen.",
+    "cause": "Embedded state payloads, inline styles or scripts, or a page rendering far more items than it needs to.",
+    "fix": "Reduce the size of the HTML response.",
+    "how": [
+      "Find what dominates the bytes — usually an inline script or embedded JSON payload.",
+      "Move inline scripts and styles to external files that can be cached separately.",
+      "Trim server-embedded state to what hydration actually requires.",
+      "Paginate very long lists rather than rendering everything at once.",
+      "Re-scan and compare the size."
+    ],
+    "verify": "curl -s <url> | wc -c",
+    "searchQuery": "reduce HTML document size inline scripts payload page weight"
+  },
+  "RENDER_BLOCKING_SCRIPTS": {
+    "severity": "medium",
+    "category": "render",
+    "effort": "low",
+    "impact": "Parsing stalls on every script, delaying content for the renderer's finite budget.",
+    "title": "Scripts in the head block parsing",
+    "why": "A script in the head without defer or async stops HTML parsing until it downloads and executes. Googlebot's renderer has a finite budget, so anything that delays content risks the page being indexed incomplete.",
+    "cause": "Third-party tags, analytics or polyfills added to the head without defer or async.",
+    "fix": "Add defer or async to head scripts, or move them before the closing body tag.",
+    "how": [
+      "Add `defer` to scripts that need the DOM and must keep their execution order.",
+      "Add `async` to independent scripts such as analytics.",
+      "Use `type=\"module\"`, which defers by default.",
+      "Question whether each third-party tag needs to be in the head at all.",
+      "Re-scan and confirm the count drops."
+    ],
+    "verify": "View source and check each head script for defer, async or type=module.",
+    "searchQuery": "render blocking javascript defer async script head performance"
+  },
+  "NO_OG_IMAGE": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Links shared to social platforms and chat apps show no preview image.",
+    "title": "No Open Graph image",
+    "why": "Without og:image, links shared to Slack, WhatsApp, LinkedIn, Discord and every other platform render as a bare text line, which measurably reduces click-through.",
+    "cause": "The og:image tag was never added, or it is generated client-side where social crawlers cannot see it.",
+    "fix": "Add an absolute og:image URL to the document head.",
+    "how": [
+      "Add `<meta property=\"og:image\" content=\"https://...\">` with an absolute URL.",
+      "Use at least 1200×630 for a large card.",
+      "Add og:title and og:description alongside it if they are missing.",
+      "These must be server-rendered — social crawlers do not run JavaScript.",
+      "Test with each platform's card debugger."
+    ],
+    "verify": "curl <url> | grep 'og:image'",
+    "searchQuery": "open graph og:image size 1200x630 social share preview"
+  },
+  "NO_TWITTER_CARD": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Links shared on X fall back to a smaller, less prominent card.",
+    "title": "No Twitter card type declared",
+    "why": "Without twitter:card the platform falls back to a smaller card, or none at all. Open Graph covers the content, but the card type has to be declared explicitly.",
+    "cause": "Only Open Graph tags were added, without the twitter:card declaration.",
+    "fix": "Add a twitter:card meta tag.",
+    "how": [
+      "Add `<meta name=\"twitter:card\" content=\"summary_large_image\">` for a large preview.",
+      "Use `summary` for a compact card.",
+      "twitter:title, twitter:description and twitter:image fall back to the og: equivalents if omitted.",
+      "Must be server-rendered.",
+      "Re-scan to confirm."
+    ],
+    "verify": "curl <url> | grep 'twitter:'",
+    "searchQuery": "twitter card meta tag summary_large_image validator"
+  },
+  "NO_BREADCRUMB_SCHEMA": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "medium",
+    "impact": "Search results show a bare URL instead of a readable navigation path.",
+    "title": "No BreadcrumbList structured data",
+    "why": "On a page nested below the root, BreadcrumbList lets search results show a readable path instead of a raw URL, and it helps crawlers understand site hierarchy.",
+    "cause": "No BreadcrumbList JSON-LD on a page that sits two or more levels deep.",
+    "fix": "Add BreadcrumbList JSON-LD reflecting the page's position in the hierarchy.",
+    "how": [
+      "Add a BreadcrumbList JSON-LD block listing each level from home to this page.",
+      "Each item needs position, name and item (the URL).",
+      "Generate it from the route rather than hardcoding it per page.",
+      "Visible on-page breadcrumbs are good for users but the structured data is what search engines read.",
+      "Validate with the Rich Results Test."
+    ],
+    "verify": "Google Rich Results Test — it reports Breadcrumbs as a detected item.",
+    "searchQuery": "BreadcrumbList JSON-LD structured data rich results breadcrumbs"
+  },
+  "THIRD_PARTY_HEAVY": {
+    "severity": "medium",
+    "category": "render",
+    "effort": "medium",
+    "impact": "Rendering depends on hosts you do not control, any of which can stall the page.",
+    "title": "Heavy reliance on third-party resources",
+    "why": "Every third-party host adds a DNS lookup, connection and TLS handshake, and any of them can stall rendering. You also cannot fix their robots.txt or their outages.",
+    "cause": "Accumulated analytics, tag managers, fonts, widgets and embeds.",
+    "fix": "Reduce the number of third-party origins the page depends on.",
+    "how": [
+      "Review the hosts listed below and remove anything no longer used.",
+      "Self-host fonts rather than loading them from a third-party origin.",
+      "Consolidate analytics — several tools often measure the same thing.",
+      "Load non-critical third-party scripts after the content, not before it.",
+      "Re-scan and compare the count."
+    ],
+    "verify": "DevTools Network panel, grouped by domain.",
+    "searchQuery": "reduce third party scripts performance self host fonts tag manager"
+  },
+  "SLOW_RENDER": {
+    "severity": "medium",
+    "category": "render",
+    "effort": "high",
+    "impact": "Approaches the renderer's budget, risking an incomplete index of the page.",
+    "title": "Page takes a long time to finish rendering",
+    "why": "The full render took long enough to be a risk against a crawler's finite render budget. A page that does not settle in time is indexed in whatever state it reached.",
+    "cause": "A long network waterfall, heavy client-side work on load, or many sequential requests before content appears.",
+    "fix": "Shorten the critical path so content is ready sooner.",
+    "how": [
+      "Profile with Lighthouse and look at what happens before content is painted.",
+      "Remove sequential request chains — fetch in parallel or move the work to the server.",
+      "Defer non-critical JavaScript.",
+      "Server-render the main content so it does not depend on client-side work at all.",
+      "Re-scan and compare the total time."
+    ],
+    "verify": "Lighthouse performance run, or DevTools Performance recording.",
+    "searchQuery": "reduce time to interactive critical rendering path javascript performance"
+  },
+  "URL_HYGIENE": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "high",
+    "impact": "Harder to read and share, and case differences can create duplicate URLs.",
+    "title": "URL does not follow common conventions",
+    "why": "Paths are case-sensitive on most servers, so an uppercase path can create a duplicate of the lowercase one. Underscores read as part of a word rather than a separator, and very long URLs are truncated when displayed or shared.",
+    "cause": "URLs generated from titles or identifiers without normalisation.",
+    "fix": "Use lowercase, hyphen-separated, reasonably short paths.",
+    "how": [
+      "Treat this as advisory for existing URLs — changing a live URL costs more than it gains unless the page is new.",
+      "Apply the convention to new routes: lowercase, hyphens rather than underscores, short and descriptive.",
+      "If you do change an existing URL, 301 the old one and update internal links and the sitemap.",
+      "Add a redirect that normalises uppercase paths to lowercase so both do not get indexed.",
+      "Re-scan after any change."
+    ],
+    "verify": "Request the same path with different casing and check whether both return 200.",
+    "searchQuery": "SEO friendly URL structure lowercase hyphens length best practice"
+  }
+}

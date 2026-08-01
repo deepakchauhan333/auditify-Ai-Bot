@@ -1,0 +1,74 @@
+{
+  "version": "1",
+  "categories": [
+    {
+      "id": "access",
+      "label": "Crawl access",
+      "weight": 25,
+      "checks": [
+        { "id": "robots.allowed", "points": 8 },
+        { "id": "http.ok", "points": 7 },
+        { "id": "access.noWafBlock", "points": 4 },
+        { "id": "redirect.sane", "points": 3 },
+        { "id": "tls.valid", "points": 2 },
+        { "id": "perf.ttfb", "points": 1 }
+      ]
+    },
+    {
+      "id": "render",
+      "label": "Render ability",
+      "weight": 20,
+      "checks": [
+        { "id": "resource.cssReachable", "points": 7 },
+        { "id": "resource.jsReachable", "points": 7 },
+        { "id": "render.noFatalError", "points": 3 },
+        { "id": "render.completed", "points": 3 }
+      ]
+    },
+    {
+      "id": "content",
+      "label": "Content visibility",
+      "weight": 20,
+      "checks": [
+        { "id": "content.rawPresent", "points": 8 },
+        { "id": "content.parity", "points": 7 },
+        { "id": "content.h1Present", "points": 3 },
+        { "id": "content.mainInRaw", "points": 2 }
+      ]
+    },
+    {
+      "id": "indexability",
+      "label": "Indexability signals",
+      "weight": 15,
+      "checks": [
+        { "id": "index.noNoindex", "points": 6 },
+        { "id": "index.canonicalValid", "points": 4 },
+        { "id": "index.inSitemap", "points": 3 },
+        { "id": "index.notSoft404", "points": 2 }
+      ]
+    },
+    {
+      "id": "parity",
+      "label": "Bot parity",
+      "weight": 12,
+      "checks": [
+        { "id": "parity.searchBots", "points": 5 },
+        { "id": "parity.aiBots", "points": 4 },
+        { "id": "parity.noCloaking", "points": 3 }
+      ]
+    },
+    {
+      "id": "structure",
+      "label": "Structure & meta",
+      "weight": 8,
+      "checks": [
+        { "id": "meta.title", "points": 2 },
+        { "id": "meta.description", "points": 1 },
+        { "id": "structure.jsonld", "points": 2 },
+        { "id": "structure.internalLinks", "points": 1 },
+        { "id": "structure.imgAlt", "points": 1 },
+        { "id": "structure.hreflang", "points": 1 }
+      ]
+    }
+  ]
+}

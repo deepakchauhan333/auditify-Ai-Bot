@@ -1,0 +1,85 @@
+/* tokens.css — DESIGN.md §2, §3, §4. Variables only, no rules that paint. */
+
+:root {
+  /* Surfaces — near-black, low chroma, stepped */
+  --bg-0:        #0B0D0F;
+  --bg-1:        #12151A;
+  --bg-2:        #191D24;
+  --bg-3:        #212630;
+  --bg-4:        #2A313D;
+
+  /* Borders */
+  --line:        #262C36;
+  --line-strong: #333B48;
+  --line-faint:  #1C212A;
+
+  /* Text */
+  --fg-0:        #E8EDF4;
+  --fg-1:        #9AA6B6;
+  --fg-2:        #626D7D;
+  --fg-3:        #414A57;
+
+  /* Status — the only saturated colours in the system */
+  --ok:          #3DD68C;
+  --ok-dim:      #8BD450;
+  --warn:        #F5B544;
+  --warn-hot:    #FF8A3D;
+  --bad:         #FF5C5C;
+  --crit:        #E0417A;
+
+  /* Tier accents — bot rendering capability */
+  --tier-render:  #4DA3FF;
+  --tier-partial: #F5B544;
+  --tier-raw:     #FF6B6B;
+
+  /* Interactive */
+  --accent:      #4DA3FF;
+  --accent-dim:  #1E5A94;
+  --accent-bg:   rgba(77, 163, 255, 0.12);
+  --focus-ring:  rgba(77, 163, 255, 0.45);
+
+  /* Status backgrounds — 12% alpha over bg-2 */
+  --ok-bg:       rgba(61, 214, 140, 0.12);
+  --warn-bg:     rgba(245, 181, 68, 0.12);
+  --bad-bg:      rgba(255, 92, 92, 0.12);
+  --crit-bg:     rgba(224, 65, 122, 0.12);
+
+  /* Typography */
+  --font-ui:   'Inter', -apple-system, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+
+  /* Spacing */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --sp-7: 48px;
+
+  /* Radius */
+  --r-sm: 3px;
+  --r-md: 6px;
+  --r-lg: 10px;
+
+  /* Motion */
+  --dur-fast: 90ms;
+  --dur-base: 160ms;
+  --dur-slow: 260ms;
+  --ease: cubic-bezier(0.2, 0, 0.2, 1);
+
+  /* Layout */
+  --sidebar-w: 216px;
+  --sidebar-rail-w: 56px;
+  --topbar-h: 52px;
+  --content-max: 1680px;
+  --row-h: 32px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+  }
+}

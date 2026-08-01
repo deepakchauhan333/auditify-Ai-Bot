@@ -1,0 +1,239 @@
+{
+  "CANONICAL_RELATIVE": {
+    "severity": "medium",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "The canonical resolves against the page URL, or against a <base> tag, rather than being stated outright.",
+    "title": "Canonical URL is relative, not absolute",
+    "why": "Google recommends an absolute canonical. A relative one resolves against the current URL — or against a <base> tag if one exists — so the same markup can produce a different canonical depending on how the page was reached, including on the HTTP version or a parameterised copy.",
+    "cause": "The template outputs the path only, rather than building the full URL from a configured site origin.",
+    "fix": "Emit the full absolute canonical URL, scheme and host included.",
+    "how": [
+      "Change the canonical to the complete form: `https://example.com/path`.",
+      "Build it from a single configured base URL so staging and production cannot diverge.",
+      "Next.js: set `metadataBase` and the App Router resolves `alternates.canonical` to an absolute URL for you.",
+      "Re-scan and confirm the resolved canonical matches the page URL."
+    ],
+    "verify": "curl -s <url> | grep 'rel=\"canonical\"' — the href should start with https://.",
+    "searchQuery": "canonical tag absolute vs relative URL google recommendation"
+  },
+  "CANONICAL_MISSING": {
+    "severity": "medium",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "Any parameterised or duplicated version of this URL competes with it.",
+    "title": "No canonical tag",
+    "why": "Without a canonical, every variant of this URL — tracking parameters, a trailing slash, an uppercase path, the HTTP copy — is a separate candidate, and Google picks the winner. A self-referencing canonical is how you make that choice yourself.",
+    "cause": "The template never emitted one, or emits it only for certain page types.",
+    "fix": "Add a self-referencing canonical to every indexable page.",
+    "how": [
+      "Add `<link rel=\"canonical\" href=\"https://example.com/this-page\">` with the page's own preferred URL.",
+      "Emit it from the layout so no page type can be missed.",
+      "Strip tracking parameters when building it — the canonical should be the clean form.",
+      "Make sure it matches the URL you list in the sitemap, exactly.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -s <url> | grep 'rel=\"canonical\"'",
+    "searchQuery": "self referencing canonical tag best practice duplicate URLs"
+  },
+  "NOFOLLOW_PAGE": {
+    "severity": "high",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "No link on the page passes any signal, and link-following crawlers stop here.",
+    "title": "Page-level nofollow directive",
+    "why": "A page-level nofollow tells crawlers to ignore every link on the page. Anything reachable only through this page becomes undiscoverable by link following, and none of its internal links pass any weight.",
+    "cause": "A blanket directive applied to a section — often a login or account area — that has since grown to include public pages.",
+    "fix": "Remove the nofollow directive unless the page genuinely should be a dead end.",
+    "how": [
+      "Check the meta robots tag and the X-Robots-Tag header — either can carry it.",
+      "Decide whether this page should really pass no link signal at all. That is rarely the intent for a public page.",
+      "If only some links should be nofollowed, mark those individually rather than the whole page.",
+      "Re-scan and confirm the directive is gone."
+    ],
+    "verify": "curl -sI <url> | grep -i x-robots-tag; curl -s <url> | grep 'name=\"robots\"'",
+    "searchQuery": "meta robots nofollow page level effect on internal links"
+  },
+  "AI_SNIPPET_BLOCKED": {
+    "severity": "medium",
+    "category": "parity",
+    "effort": "low",
+    "impact": "The page can be indexed but not quoted — in search results or by AI assistants.",
+    "title": "Snippet and archive directives block quoting",
+    "why": "nosnippet, noarchive and max-snippet:0 stop search engines showing any text from the page, and AI assistants that respect these directives will not quote it either. The page can rank and still show nothing but a title, which collapses click-through.",
+    "cause": "A directive added for a paywalled or licensed section that has spread wider than intended.",
+    "fix": "Remove the directive, or narrow it with data-nosnippet on the specific passages.",
+    "how": [
+      "Confirm which directive is set and whether the restriction is still wanted.",
+      "If only part of the page is sensitive, wrap that part in `data-nosnippet` instead of restricting the whole page.",
+      "Use `max-snippet:[number]` to allow a limited excerpt rather than none.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -s <url> | grep 'name=\"robots\"' and check for nosnippet or max-snippet.",
+    "searchQuery": "nosnippet max-snippet data-nosnippet directive AI citation"
+  },
+  "NOODP_NOYDIR": {
+    "severity": "low",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "None — the directories these referred to have not existed for over a decade.",
+    "title": "Obsolete noodp / noydir directives",
+    "why": "These told search engines not to use descriptions from the Open Directory Project and the Yahoo Directory. Both closed years ago and every engine ignores the directives. They are a reliable sign the head has not been reviewed in a long time.",
+    "cause": "An SEO template or plugin from the early 2010s.",
+    "fix": "Remove them from the robots meta tag.",
+    "how": [
+      "Delete `noodp` and `noydir` from the robots meta content.",
+      "Leave the directives that still mean something — index, follow, max-snippet and so on.",
+      "Take the opportunity to review whatever else is in that tag.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -s <url> | grep 'name=\"robots\"'",
+    "searchQuery": "noodp noydir obsolete robots meta directives"
+  },
+  "PAGINATION_CANONICAL_TO_FIRST": {
+    "severity": "high",
+    "category": "indexability",
+    "effort": "medium",
+    "impact": "Everything reachable only from page 2 onward loses its discovery path.",
+    "title": "Paginated page canonicalises to page 1",
+    "why": "This page declares rel=next or rel=prev — so it is part of a series — while canonicalising to a different URL. Google then treats page 2 onward as a duplicate of page 1 and largely stops processing them, which means items only linked from deeper pages are never found.",
+    "cause": "Advice from around 2013 that recommended canonicalising pagination to the first page, or to a 'view all' page that no longer exists.",
+    "fix": "Give each paginated page a self-referencing canonical.",
+    "how": [
+      "Set the canonical on page 2 to page 2's own URL, page 3 to its own, and so on.",
+      "Keep rel=next and rel=prev if you already emit them — Google no longer uses them for indexing, but other crawlers and browsers still do.",
+      "Make sure every paginated page is genuinely reachable by a crawler that does not run JavaScript.",
+      "If a 'view all' page exists and loads acceptably, canonicalising to it is the one legitimate exception.",
+      "Re-scan and confirm each page canonicalises to itself."
+    ],
+    "verify": "Fetch page 2 and confirm its canonical is page 2's URL.",
+    "searchQuery": "pagination canonical self referencing rel next prev google"
+  },
+  "AMP_WITHOUT_CANONICAL": {
+    "severity": "medium",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "The AMP pairing is incomplete, so the two versions compete.",
+    "title": "AMP version declared but no canonical on this page",
+    "why": "An AMP pairing is two links: this page points at the AMP version with rel=amphtml, and the AMP version points back with a canonical. Without a canonical here, the relationship is ambiguous and the two URLs can be treated as separate, duplicate pages.",
+    "cause": "The amphtml link was added without the matching canonical, or the canonical was removed later.",
+    "fix": "Add a self-referencing canonical to this page and confirm the AMP page canonicalises back to it.",
+    "how": [
+      "Add a self-referencing canonical to this URL.",
+      "Open the AMP URL and confirm its canonical points here, not to itself.",
+      "Consider whether you still need AMP — Google removed the AMP requirement for Top Stories in 2021.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Fetch the AMP URL and confirm its canonical points at this page.",
+    "searchQuery": "amp canonical pairing rel amphtml requirements"
+  },
+  "NOINDEX_IN_SITEMAP": {
+    "severity": "high",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "The sitemap asks for indexing while the page refuses it — a contradiction that wastes crawl budget.",
+    "title": "A noindex page is listed in the sitemap",
+    "why": "A sitemap is a list of URLs you want indexed. Listing one that carries noindex sends the crawler to a page it must then discard, on every pass. Google reports these as errors in Search Console and it costs crawl budget that should go to indexable pages.",
+    "cause": "The sitemap is generated from all routes rather than from indexable ones, so the noindex is invisible to the generator.",
+    "fix": "Decide which is right, then make the sitemap and the directive agree.",
+    "how": [
+      "If the page should be indexed, remove the noindex.",
+      "If it should not, exclude it from the sitemap.",
+      "Fix the generator so it filters on indexability rather than listing every route — otherwise this recurs with the next page.",
+      "Re-scan and confirm the contradiction is gone."
+    ],
+    "verify": "Fetch the URL and check for noindex, then search your sitemap for the same URL.",
+    "searchQuery": "noindex page in xml sitemap search console error crawl budget"
+  },
+  "CANONICALISED_IN_SITEMAP": {
+    "severity": "medium",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "The sitemap nominates a URL that the page itself says is not the one to index.",
+    "title": "A canonicalised page is listed in the sitemap",
+    "why": "This URL is in the sitemap but canonicalises elsewhere, so it is asking to be indexed and simultaneously pointing at a different URL. Google follows the canonical and treats the sitemap entry as noise — and the canonical target may not be listed at all.",
+    "cause": "The sitemap generator emits every route rather than every canonical URL.",
+    "fix": "List canonical URLs in the sitemap, not the URLs that point at them.",
+    "how": [
+      "Confirm the canonical target is correct.",
+      "Replace this URL in the sitemap with the canonical URL, if it is not already there.",
+      "Change the generator to emit canonical URLs, so this does not recur.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Compare the URL's canonical against what your sitemap lists.",
+    "searchQuery": "sitemap should contain canonical URLs only"
+  },
+  "REDIRECT_IN_SITEMAP": {
+    "severity": "medium",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "Every crawl of this entry costs an extra request before reaching real content.",
+    "title": "A redirecting URL is listed in the sitemap",
+    "why": "The sitemap lists a URL that redirects. Every crawl spends a request on the hop before reaching anything indexable, and Search Console flags the entry rather than indexing it.",
+    "cause": "The sitemap was generated before a URL structure change, or is built from a route table that was never updated after the redirects were added.",
+    "fix": "List the destination URLs in the sitemap.",
+    "how": [
+      "Replace each redirecting entry with its final destination.",
+      "Regenerate the sitemap from live, current URLs rather than from a stored list.",
+      "While you are there, update internal links pointing at the old URLs too.",
+      "Re-scan and confirm entries resolve with a single 200."
+    ],
+    "verify": "curl -sI <sitemap-url-entry> | head -1 — expect 200, not 301.",
+    "searchQuery": "xml sitemap redirect entries search console error"
+  },
+  "HREFLANG_NO_XDEFAULT": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Visitors whose language matches no alternate get whichever version the engine guesses.",
+    "title": "hreflang set has no x-default",
+    "why": "x-default names the page to serve when none of the declared languages match the visitor. Without it, a visitor in an unlisted locale is routed by guesswork, which usually means the wrong currency, the wrong legal text, or a page in a language they cannot read.",
+    "cause": "The hreflang set was generated from the list of translations, and x-default is not itself a translation so it was never added.",
+    "fix": "Add an x-default entry to the hreflang set.",
+    "how": [
+      "Add `<link rel=\"alternate\" hreflang=\"x-default\" href=\"...\">` pointing at your fallback — usually the English or global version, or a language selector.",
+      "Include the same x-default entry in every page of the set, not just one.",
+      "Keep the set identical across all versions; hreflang is only valid when every page declares the whole group.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -s <url> | grep 'hreflang=\"x-default\"'",
+    "searchQuery": "hreflang x-default fallback implementation"
+  },
+  "HREFLANG_NO_SELF": {
+    "severity": "high",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Google may ignore the entire hreflang set for this page.",
+    "title": "hreflang set does not include this page",
+    "why": "Every page in an hreflang group must list itself as well as its alternates. A self-reference is what tells Google which member of the group this page is; without it the annotations are incomplete and Google's documented response is to disregard the set.",
+    "cause": "The template loops over 'other languages' and omits the current one.",
+    "fix": "Include a self-referencing hreflang entry on every page.",
+    "how": [
+      "Change the template to loop over all locales including the current one.",
+      "Confirm the self-reference URL matches the page's canonical exactly, character for character.",
+      "Check every locale — the bug usually affects all of them equally.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -s <url> | grep hreflang and check the page's own URL appears.",
+    "searchQuery": "hreflang self referencing required google ignores set"
+  },
+  "HREFLANG_NOT_CANONICAL": {
+    "severity": "high",
+    "category": "structure",
+    "effort": "medium",
+    "impact": "Two contradictory instructions; the canonical wins and the language set is discarded.",
+    "title": "hreflang and canonical point at different URLs",
+    "why": "This page declares language alternates while canonicalising to a different URL. Google follows the canonical, so the alternates are attached to a page it has already decided not to index independently — and the whole language cluster is dropped.",
+    "cause": "A canonical applied across a section for duplicate-content reasons, without noticing that the section also carries hreflang.",
+    "fix": "Make the canonical self-referencing on every page that declares hreflang.",
+    "how": [
+      "Set this page's canonical to its own URL.",
+      "Make each language version canonicalise to itself, never to another language.",
+      "Language versions are not duplicates of each other — they should never be consolidated by canonical.",
+      "If the canonical exists to consolidate parameters, strip the parameters instead and keep the canonical self-referencing.",
+      "Re-scan and confirm."
+    ],
+    "verify": "Compare the canonical href with the page URL — they should match.",
+    "searchQuery": "hreflang canonical conflict cross language canonicalisation"
+  }
+}

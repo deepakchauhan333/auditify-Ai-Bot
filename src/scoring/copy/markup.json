@@ -1,0 +1,258 @@
+{
+  "MULTIPLE_TITLE": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Which title a search engine uses becomes a coin toss you did not call.",
+    "title": "More than one <title> element",
+    "why": "HTML allows exactly one title. Given two, a parser keeps the first and discards the rest — but which element counts as 'first' depends on where the head ended, and that can differ between a browser, a raw-HTML parser and a rendering crawler.",
+    "cause": "A layout template sets a default title and a page template adds its own without replacing it. Common when a head component and a per-page head both render.",
+    "fix": "Emit exactly one title element.",
+    "how": [
+      "View source and find both title tags — the second usually comes from a nested layout.",
+      "Next.js App Router: set the title through the `metadata` export, never with a raw <title> in a component.",
+      "Make the layout's title a fallback that the page overrides, rather than two independent tags.",
+      "Re-scan and confirm the count is one."
+    ],
+    "verify": "curl -s <url> | grep -c '<title'",
+    "searchQuery": "duplicate title tag two title elements html head"
+  },
+  "MULTIPLE_CANONICAL": {
+    "severity": "high",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "Google discards conflicting canonical tags entirely and picks a URL itself.",
+    "title": "More than one canonical link",
+    "why": "When a page declares two different canonical URLs, Google's documented behaviour is to ignore all of them and choose a canonical on its own. Your consolidation instruction is thrown away precisely where you most wanted it.",
+    "cause": "A layout emits a site-wide canonical and a page or plugin adds a second. SEO plugins running alongside hand-written head markup are the usual pair.",
+    "fix": "Emit exactly one canonical link per page.",
+    "how": [
+      "View source and locate every `rel=\"canonical\"` tag.",
+      "Decide which is correct — usually the self-referencing one on the page's own URL.",
+      "Remove the other at its source; if a plugin emits it, disable that plugin's canonical feature rather than filtering the output.",
+      "Re-scan and confirm exactly one canonical remains."
+    ],
+    "verify": "curl -s <url> | grep -c 'rel=\"canonical\"'",
+    "searchQuery": "multiple canonical tags conflicting google ignores"
+  },
+  "MULTIPLE_META_DESC": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "The description shown in results may not be the one you wrote.",
+    "title": "More than one meta description",
+    "why": "Only the first meta description is read. If the layout's generic default renders before the page's specific one, every result in the SERP shows the generic text.",
+    "cause": "The same layout-plus-page duplication that produces two titles.",
+    "fix": "Emit one meta description per page.",
+    "how": [
+      "Find both tags in view-source and identify which template emits each.",
+      "Make the layout description a fallback the page overrides, not a second tag.",
+      "Re-scan and confirm the count is one."
+    ],
+    "verify": "curl -s <url> | grep -c 'name=\"description\"'",
+    "searchQuery": "duplicate meta description tag layout override"
+  },
+  "MULTIPLE_VIEWPORT": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Mobile layout behaviour depends on which tag the browser reads first.",
+    "title": "More than one viewport meta tag",
+    "why": "Two viewport declarations can specify different widths or scale limits. The result depends on parse order rather than intent, and a stray `user-scalable=no` in the second one is an accessibility failure.",
+    "cause": "A framework adds a default viewport and a template adds another.",
+    "fix": "Emit a single viewport meta tag.",
+    "how": [
+      "Keep one `<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">`.",
+      "Remove the duplicate at its source template.",
+      "Check the surviving tag does not set maximum-scale or user-scalable=no.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -s <url> | grep -c 'name=\"viewport\"'",
+    "searchQuery": "duplicate viewport meta tag conflicting"
+  },
+  "MULTIPLE_ROBOTS_META": {
+    "severity": "high",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "Directives combine rather than override — the most restrictive one wins.",
+    "title": "More than one robots meta tag",
+    "why": "Google combines multiple robots meta tags rather than letting the later one override. A `noindex` in a leftover tag therefore beats the `index` you added afterwards, and the page silently disappears from the index.",
+    "cause": "A staging default left in a layout, plus a per-page tag added later without removing it.",
+    "fix": "Emit exactly one robots meta tag with the combined directive you actually want.",
+    "how": [
+      "Find every `<meta name=\"robots\">` in view-source, and check X-Robots-Tag headers too — they combine with the meta tags.",
+      "Note that the union of the directives applies, so any noindex anywhere wins.",
+      "Delete all but one, and set that one to exactly the policy you intend.",
+      "Re-scan and confirm the page is indexable."
+    ],
+    "verify": "curl -sI <url> | grep -i x-robots-tag; curl -s <url> | grep 'name=\"robots\"'",
+    "searchQuery": "multiple robots meta tags combined noindex google"
+  },
+  "HEAD_CLOSED_EARLY": {
+    "severity": "high",
+    "category": "indexability",
+    "effort": "medium",
+    "impact": "Every tag after the stray element is treated as body content and ignored as metadata.",
+    "title": "Metadata tags ended up outside <head>",
+    "why": "An HTML parser closes the head the moment it meets an element that belongs to the body — a stray <div>, an image pixel, a <p>, or an analytics snippet that emits markup. Everything after that point is reparented into the body, so the canonical, robots or hreflang tags listed below are being parsed as body content and have no effect at all, while still looking perfectly correct in your source file.",
+    "cause": "A stray <div>, an image pixel, a <p>, or an analytics snippet that emits markup rather than only a script, injected near the top of the head.",
+    "fix": "Move the offending element out of the head, or move the metadata above it.",
+    "how": [
+      "Open devtools and expand <head>. The tags named in the evidence will be in <body> instead — that is where the parser actually ended the head.",
+      "Read your source from the top of the head down to the first tag that is not title, meta, link, style, script, base, noscript or template. That element is the cause.",
+      "Move it into the body, or — if a third-party snippet insists on head placement — put every metadata tag above it.",
+      "Do not trust the source file here; only the parsed DOM tells you where the head really ended.",
+      "Re-scan and confirm the canonical and robots tags are detected again."
+    ],
+    "verify": "In devtools console: `document.head.querySelector('link[rel=canonical]')` — null means it landed in the body.",
+    "searchQuery": "invalid element in head closes head early canonical ignored"
+  },
+  "META_REFRESH": {
+    "severity": "medium",
+    "category": "indexability",
+    "effort": "low",
+    "impact": "A redirect method search engines treat as a weak, ambiguous signal.",
+    "title": "Page redirects with meta refresh",
+    "why": "Google follows meta refresh but treats it as a much weaker signal than a 301. An instant meta refresh may pass some signals; a delayed one is treated as a soft redirect and often as its own page, so link equity is diluted or lost.",
+    "cause": "A CMS redirect plugin, or a legacy page kept in place with a refresh instead of a server rule.",
+    "fix": "Replace it with a server-side 301.",
+    "how": [
+      "Identify where the refresh points and whether it is permanent.",
+      "Replace it with a 301 from the old URL to the new one, configured at the server, edge or framework redirect table.",
+      "Remove the meta refresh tag once the 301 is live.",
+      "Update internal links to point at the destination directly.",
+      "Re-scan and confirm the redirect now appears as a 301."
+    ],
+    "verify": "curl -sI <url> | head -1 — expect 301, not 200 with a refresh tag.",
+    "searchQuery": "meta refresh vs 301 redirect SEO google"
+  },
+  "BASE_HREF_SET": {
+    "severity": "medium",
+    "category": "structure",
+    "effort": "medium",
+    "impact": "Every relative URL on the page resolves against the base, not the page.",
+    "title": "A <base href> tag rewrites relative URLs",
+    "why": "A base tag silently changes what every relative link, image and canonical resolves to. When it points at a different origin or a stale path, links that look correct in source resolve somewhere else entirely for both visitors and crawlers.",
+    "cause": "A single-page-app router requirement, or a template inherited from a site that lived in a subdirectory.",
+    "fix": "Remove the base tag, or verify every relative URL still resolves correctly with it.",
+    "how": [
+      "Check what the base href resolves to and compare it with the page's own URL.",
+      "If the site no longer lives in a subdirectory, remove the tag and switch relative URLs to root-relative paths.",
+      "If a router genuinely requires it, confirm the canonical, hreflang and Open Graph URLs are absolute so the base cannot affect them.",
+      "Re-scan and check the resolved canonical."
+    ],
+    "verify": "curl -s <url> | grep '<base' — then confirm a sample relative link resolves where you expect.",
+    "searchQuery": "html base href tag relative URL resolution problems SEO"
+  },
+  "DUPLICATE_IDS": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "Anchor links, labels and assistive technology target the wrong element.",
+    "title": "Duplicate id attributes",
+    "why": "An id must be unique. When it is not, `#section` anchors jump to whichever element the browser found first, `<label for>` associates with the wrong input, and screen readers announce the wrong relationships.",
+    "cause": "A component rendered more than once on a page while hardcoding its id instead of generating one.",
+    "fix": "Make every id unique.",
+    "how": [
+      "Find the components that hardcode the ids listed in the evidence.",
+      "Generate ids per instance — React's `useId`, or a passed-in prefix.",
+      "For styling hooks use a class instead; an id is only needed for anchors and label association.",
+      "Re-scan and confirm."
+    ],
+    "verify": "In devtools console: `new Set([...document.querySelectorAll('[id]')].map(e=>e.id)).size` versus the element count.",
+    "searchQuery": "duplicate id attribute html validation accessibility"
+  },
+  "DEPRECATED_HTML": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "medium",
+    "impact": "Markup browsers still render but no longer specify, and which carries no semantics.",
+    "title": "Deprecated HTML elements",
+    "why": "Tags like <center>, <font> and <marquee> were removed from the specification. Browsers still render them for compatibility, but they carry no semantic meaning for a crawler or a screen reader, and they usually mark markup that has not been reviewed in a long time.",
+    "cause": "Legacy templates, or content pasted from an old CMS or a word processor.",
+    "fix": "Replace them with CSS and semantic elements.",
+    "how": [
+      "Replace <center> with CSS (`margin-inline: auto` or flex centring).",
+      "Replace <font> with a class and CSS properties.",
+      "Delete <marquee> and <blink> outright.",
+      "If they come from stored content rather than templates, fix them at the source in the CMS.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -s <url> | grep -oE '<(center|font|marquee|blink)' | sort | uniq -c",
+    "searchQuery": "deprecated html tags center font marquee replacement CSS"
+  },
+  "INLINE_STYLE_HEAVY": {
+    "severity": "low",
+    "category": "render",
+    "effort": "medium",
+    "impact": "Every inline style ships on every request and cannot be cached separately.",
+    "title": "Heavy use of inline style attributes",
+    "why": "Inline styles inflate the HTML on every single response, are never cached separately, and cannot be overridden without `!important`. They also push down the text-to-HTML ratio that crawlers use as a rough content signal.",
+    "cause": "A visual editor writing styles into content, or components styling elements directly rather than through classes.",
+    "fix": "Move repeated inline styles into stylesheet rules.",
+    "how": [
+      "Identify which styles repeat across elements — those are the ones worth extracting.",
+      "Replace them with classes in a stylesheet the browser can cache.",
+      "Keep inline styles only for genuinely dynamic values, such as a computed width.",
+      "If a WYSIWYG editor produces them, configure it to emit classes.",
+      "Re-scan and confirm the count drops."
+    ],
+    "verify": "In devtools console: `document.querySelectorAll('[style]').length`",
+    "searchQuery": "inline styles vs css classes page weight caching"
+  },
+  "CONTENT_IN_IFRAME": {
+    "severity": "high",
+    "category": "content",
+    "effort": "high",
+    "impact": "Content inside an iframe is never attributed to the page containing it.",
+    "title": "The page's content appears to live in an iframe",
+    "why": "This page has an iframe and almost no text of its own. Search engines index iframe content against the iframe's own URL, not the containing page — so the page you want ranked has nothing to rank with, and no AI crawler will attribute the text to it either.",
+    "cause": "Content embedded from another system — a help-centre widget, a booking engine, a legacy application kept behind a frame.",
+    "fix": "Serve the content in the page itself rather than in a frame.",
+    "how": [
+      "Confirm the diagnosis: view source and check whether the page's main text is absent from the HTML.",
+      "If the source system offers an API or a server-side include, render the content into the page directly.",
+      "If the framed content is genuinely a separate application, make sure its own URL is indexable and canonical, and give this page real content of its own.",
+      "As a stopgap, mirror the key text into the containing page so there is something to index.",
+      "Re-scan and confirm the word count rises."
+    ],
+    "verify": "curl -s <url> | wc -w and compare with what the page displays.",
+    "searchQuery": "iframe content not indexed attributed to parent page SEO"
+  },
+  "NO_FAVICON": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "No icon in tabs, bookmarks or Google's mobile results.",
+    "title": "No favicon declared",
+    "why": "Google shows a favicon beside mobile search results. Without one you get a generic globe next to competitors who have theirs, which costs click-through for no reason.",
+    "cause": "Never added, or the file exists at /favicon.ico but is not declared and is not being found.",
+    "fix": "Declare a favicon in the head.",
+    "how": [
+      "Add `<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"any\">` plus an SVG or 192px PNG for high-density screens.",
+      "Google requires the icon to be a multiple of 48px square and crawlable — check it is not blocked in robots.txt.",
+      "Add `<link rel=\"apple-touch-icon\">` for iOS home screens.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -sI <origin>/favicon.ico | head -1",
+    "searchQuery": "favicon google search results requirements sizes"
+  },
+  "META_KEYWORDS_PRESENT": {
+    "severity": "low",
+    "category": "structure",
+    "effort": "low",
+    "impact": "No ranking effect, and it publishes your keyword targeting to competitors.",
+    "title": "Meta keywords tag is still present",
+    "why": "Google stopped using meta keywords in 2009 and Bing has stated it can be a spam signal. The tag does nothing for you, adds bytes to every response, and hands anyone who views source a list of exactly which terms you are targeting.",
+    "cause": "An old SEO plugin or template that has never been revisited.",
+    "fix": "Remove the meta keywords tag.",
+    "how": [
+      "Delete the tag from the template that emits it.",
+      "If an SEO plugin generates it, turn that feature off rather than filtering the output.",
+      "Nothing else needs to change — no search engine uses it.",
+      "Re-scan and confirm."
+    ],
+    "verify": "curl -s <url> | grep 'name=\"keywords\"'",
+    "searchQuery": "meta keywords tag obsolete google bing spam signal"
+  }
+}

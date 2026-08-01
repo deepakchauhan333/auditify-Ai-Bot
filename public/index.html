@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Rillex Bot Vision</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/screens.css">
+  <script src="/vendor/chart.umd.js" defer></script>
+</head>
+<body>
+  <div class="too-narrow">
+    <div>
+      <p class="page-title">This tool needs a wider window</p>
+      <p class="muted">A 38-column bot matrix has no sensible layout below 820px.</p>
+    </div>
+  </div>
+
+  <div class="app" id="app">
+    <aside class="sidebar">
+      <div class="sidebar-logo">
+        <span class="logo-mark" aria-hidden="true"></span>
+        <span class="nav-label">Rillex <b>Bot Vision</b></span>
+      </div>
+      <nav class="nav" id="nav" aria-label="Primary"></nav>
+      <div class="sidebar-foot" id="sidebar-foot"></div>
+    </aside>
+
+    <header class="topbar">
+      <div class="row" id="breadcrumb"></div>
+      <div class="row" id="live-indicator"></div>
+    </header>
+
+    <main class="content" id="content" tabindex="-1">
+      <div class="content-inner" id="view"></div>
+    </main>
+  </div>
+
+  <div id="drawer-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
