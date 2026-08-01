@@ -8,7 +8,7 @@ import { logger } from '../util/logger.js';
 import { browserStatus } from '../engine/browserPool.js';
 import { mountRoutes } from './routes/index.js';
 import { notFound, errorHandler } from './middleware.js';
-import { requireAuth, authEnabled } from './auth.js';
+import { requireAuth, authEnabled, bootstrapUserFromEnv } from './auth.js';
 import { countUsers, purgeExpired } from '../db/queries/users.js';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
@@ -82,6 +82,7 @@ export async function startServer() {
 
   migrate(getDb());
   purgeExpired();
+  bootstrapUserFromEnv(config);
 
   /**
    * The interlock. Binding beyond loopback publishes a crawler trigger: a deep

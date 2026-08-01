@@ -137,7 +137,12 @@ export function loadConfig({ reload = false } = {}) {
    * auth off still refuses to start — see `startServer`.
    */
   if (process.env.RILLEX_HOST) config.server.host = process.env.RILLEX_HOST;
-  if (process.env.RILLEX_PORT) config.server.port = Number(process.env.RILLEX_PORT);
+  // `PORT` is the convention every container host uses — Railway, Render, Fly
+  // and Heroku all assign one and route to it. Without this the app listens on
+  // 7788, the platform health-checks a different port, and the deploy fails with
+  // nothing in the logs to explain why.
+  const port = process.env.RILLEX_PORT ?? process.env.PORT;
+  if (port) config.server.port = Number(port);
   if (process.env.RILLEX_AUTH) config.auth.enabled = process.env.RILLEX_AUTH !== 'false';
   if (process.env.RILLEX_TRUST_PROXY) config.auth.trustProxy = process.env.RILLEX_TRUST_PROXY !== 'false';
   if (process.env.RILLEX_TELEGRAM_TOKEN) config.telegram.botToken = process.env.RILLEX_TELEGRAM_TOKEN;

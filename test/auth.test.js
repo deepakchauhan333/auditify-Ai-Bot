@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
 import { useTempDatabase } from './helpers/db.js';
 
@@ -269,5 +269,62 @@ describe('the startup interlock', () => {
 
     await expect(startServer()).rejects.toThrow(/no users exist/);
     saveOverrides(mergeConfig(getConfig(), { server: { host: '127.0.0.1' } }));
+  });
+});
+
+describe('bootstrapping the first account from the environment', () => {
+  const setEnv = (user, password) => {
+    if (user === null) delete process.env.RILLEX_ADMIN_USER;
+    else process.env.RILLEX_ADMIN_USER = user;
+    if (password === null) delete process.env.RILLEX_ADMIN_PASSWORD;
+    else process.env.RILLEX_ADMIN_PASSWORD = password;
+  };
+
+  afterEach(() => setEnv(null, null));
+
+  it('does nothing when the variables are absent', () => {
+    setEnv(null, null);
+    expect(auth.bootstrapUserFromEnv(getConfig())).toBeNull();
+  });
+
+  it('creates the account a container deployment cannot create by hand', () => {
+    getDb().prepare('DELETE FROM users').run();
+    setEnv('Owner', 'a-long-enough-bootstrap-password');
+
+    expect(auth.bootstrapUserFromEnv(getConfig())).toBe('owner');
+    expect(users.getUser('owner')).toBeTruthy();
+  });
+
+  it('never overwrites an account that already exists', () => {
+    const before = users.getUser('tester').passwordHash;
+    setEnv('tester', 'a-completely-different-password');
+
+    // Leaving the variable set must not silently reset a password that has
+    // since been changed.
+    expect(auth.bootstrapUserFromEnv(getConfig())).toBeNull();
+    expect(users.getUser('tester').passwordHash).toBe(before);
+  });
+
+  it('refuses a password below the minimum rather than creating a weak account', () => {
+    getDb().prepare('DELETE FROM users').run();
+    setEnv('owner', 'short');
+
+    expect(auth.bootstrapUserFromEnv(getConfig())).toBeNull();
+    expect(users.countUsers()).toBe(0);
+  });
+});
+
+describe('the port a container host assigns', () => {
+  it('reads PORT, which is what Railway, Render and Fly set', async () => {
+    // Without this the app listens on 7788, the platform health-checks the port
+    // it assigned, and the deploy fails with nothing in the logs to explain it.
+    const { loadConfig } = await import('../src/config.js');
+    process.env.PORT = '4321';
+    try {
+      expect(loadConfig({ reload: true }).server.port).toBe(4321);
+    } finally {
+      delete process.env.PORT;
+      loadConfig({ reload: true });
+    }
   });
 });

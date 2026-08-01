@@ -145,6 +145,42 @@ export function authEnabled(config = getConfig()) {
 }
 
 /**
+ * Creates the first account from the environment, if one is described there.
+ *
+ * A container host is not a machine you can easily open a shell on, so
+ * `user add` is not a realistic way to bootstrap Railway or Render. Without
+ * this, a fresh deployment starts, refuses to serve because no account exists,
+ * and there is no obvious way in. Same pattern Grafana and friends use.
+ *
+ * Never overwrites an existing account, so leaving the variable set does not
+ * silently reset a password that has since been changed.
+ */
+export function bootstrapUserFromEnv(config = getConfig()) {
+  const username = process.env.RILLEX_ADMIN_USER?.trim().toLowerCase();
+  const password = process.env.RILLEX_ADMIN_PASSWORD;
+  if (!username || !password) return null;
+
+  if (users.getUser(username)) {
+    logger.debug({ username }, 'bootstrap account already exists, leaving it alone');
+    return null;
+  }
+
+  const minimum = config.auth?.minPasswordLength ?? 12;
+  if (password.length < minimum) {
+    logger.error({ username, minimum }, 'RILLEX_ADMIN_PASSWORD is too short — no account created');
+    return null;
+  }
+
+  users.createUser({ username, passwordHash: hashPassword(password) });
+  logger.warn(
+    { username },
+    'created the first account from the environment — change the password and remove '
+    + 'RILLEX_ADMIN_PASSWORD, which is readable by anyone who can see the deployment config',
+  );
+  return username;
+}
+
+/**
  * Rejects a request that has no valid session, and enforces the CSRF token on
  * anything that changes state.
  */

@@ -24,6 +24,12 @@ short enough that you know everyone on it.
 
 Both host static files and short-lived serverless functions. This is neither.
 
+Pointing Netlify at this repository produces a **404**, and that is the honest
+outcome — there is no `index.html` at the repository root because the UI lives in
+`public/` and is served by the Node process. Setting the publish directory to
+`public/` is worse, not better: the shell renders, every API call 404s, and you
+get a dashboard that looks half-alive with no data in it.
+
 | Needs | Serverless platform |
 |---|---|
 | Chromium, ~450 MB | Function bundles cap at 50 MB |
@@ -93,7 +99,37 @@ a suspected compromise is worthless if the attacker's session survives it.
 
 ---
 
-## Docker
+## Railway or Render — no local Docker needed
+
+The easiest route, and the one that does not require installing anything.
+
+1. Push the repository to GitHub (already done).
+2. Create a project on [Railway](https://railway.app) or [Render](https://render.com)
+   and point it at the repository. Both detect the `Dockerfile` and build **in
+   the cloud** — Docker does not have to exist on your machine.
+3. Add a persistent volume mounted at `/data`.
+4. Set these environment variables:
+
+   | Variable | Value |
+   |---|---|
+   | `RILLEX_AUTH` | `true` |
+   | `RILLEX_TRUST_PROXY` | `true` |
+   | `RILLEX_ADMIN_USER` | your username |
+   | `RILLEX_ADMIN_PASSWORD` | a long password |
+
+5. Deploy. The first account is created at boot from those last two variables,
+   because a container is not a machine you can easily open a shell on.
+6. Sign in, change the password from Settings, then **delete
+   `RILLEX_ADMIN_PASSWORD`** — anyone who can see the deployment config can read
+   it.
+
+`PORT` is read automatically; these platforms assign one and route to it.
+
+---
+
+## Docker on your own machine
+
+Only if you have Docker installed.
 
 ```bash
 docker build -t rillex .
@@ -128,6 +164,8 @@ not be running as root.
 | `RILLEX_DB_FILE` | Database path |
 | `RILLEX_TELEGRAM_TOKEN` | Bot token, so it never enters the image |
 | `RILLEX_TELEGRAM_CHAT` | Chat id |
+| `RILLEX_ADMIN_USER` / `RILLEX_ADMIN_PASSWORD` | Creates the first account at boot, once. Never overwrites an existing one, so leaving it set cannot reset a password you have since changed. |
+| `PORT` | Honoured as a fallback for `RILLEX_PORT`, which is what container hosts assign |
 
 `RILLEX_AUTH` cannot weaken anything on its own — a non-loopback host with auth
 off still refuses to start.
