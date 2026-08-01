@@ -8,6 +8,8 @@ import { logger } from '../util/logger.js';
 import { browserStatus } from '../engine/browserPool.js';
 import { mountRoutes } from './routes/index.js';
 import { notFound, errorHandler } from './middleware.js';
+import { requireAuth, authEnabled } from './auth.js';
+import { countUsers, purgeExpired } from '../db/queries/users.js';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
@@ -21,16 +23,28 @@ export function createApp() {
   app.set('etag', false);
   app.use(express.json({ limit: '8mb' }));
   app.use(express.urlencoded({ extended: false, limit: '8mb' }));
+  // Behind a reverse proxy, req.ip and req.secure are only meaningful once
+  // Express is told to read the forwarded headers.
+  if (config.auth?.trustProxy) app.set('trust proxy', 1);
+
+  // Before every route, including /api/health, which reveals a database path.
+  app.use(requireAuth);
 
   app.get('/api/health', (req, res) => {
-    res.json({
+    const body = {
       ok: true,
       version: APP_VERSION,
       schemaVersion: schemaVersion(),
       uptimeMs: Date.now() - startedAt,
-      browser: browserStatus(),
-      db: { path: config.paths.dbFile, sizeBytes: dbSizeBytes() },
-    });
+    };
+    // The database path and browser state are operational detail. On a public
+    // deployment health has to stay reachable for a load balancer, so it answers
+    // without a session — which means it must also say less.
+    if (!authEnabled() || req.user) {
+      body.browser = browserStatus();
+      body.db = { path: config.paths.dbFile, sizeBytes: dbSizeBytes() };
+    }
+    res.json(body);
   });
 
   mountRoutes(app);
@@ -57,17 +71,45 @@ export function createApp() {
   return app;
 }
 
-export function startServer() {
+/**
+ * Async even where it throws immediately. A mix of synchronous throw and
+ * rejected promise means `startServer().catch(...)` misses the synchronous case
+ * and the process dies on an uncaught exception instead of exiting cleanly.
+ */
+export async function startServer() {
   const config = getConfig();
   const { host, port } = config.server;
 
-  // The server has no auth layer. Binding anything but loopback would expose an
-  // unauthenticated crawler trigger to the network.
-  if (!LOOPBACK.has(host)) {
-    throw new Error(`server.host must be a loopback address, got "${host}"`);
-  }
-
   migrate(getDb());
+  purgeExpired();
+
+  /**
+   * The interlock. Binding beyond loopback publishes a crawler trigger: a deep
+   * scan of 1,000 URLs is around 38,000 requests at one host, sent from this
+   * server's IP and attributed to whoever owns it. Refusing to start is the only
+   * response that cannot be ignored — a warning in a log gets missed.
+   */
+  if (!LOOPBACK.has(host)) {
+    if (!authEnabled()) {
+      throw new Error([
+        `server.host is "${host}", which is reachable beyond this machine, but auth.enabled is false.`,
+        'Enable authentication and create a user first:',
+        '  node src/cli.js user add <username>',
+        'Or set server.host back to 127.0.0.1.',
+      ].join('\n'));
+    }
+    if (countUsers() === 0) {
+      throw new Error([
+        'Authentication is enabled but no users exist, so nobody could sign in',
+        'and the server would be an open door.',
+        '  node src/cli.js user add <username>',
+      ].join('\n'));
+    }
+    logger.warn(
+      { host, users: countUsers() },
+      'binding beyond loopback — anyone who reaches this URL and signs in can make this server crawl any site',
+    );
+  }
   const app = createApp();
 
   return new Promise((resolve, reject) => {

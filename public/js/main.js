@@ -16,6 +16,7 @@ import { settingsScreen } from './screens/settings.js';
 import { logsScreen } from './screens/logs.js';
 import { scansScreen, compareScreen } from './screens/scans.js';
 import { actionPlanScreen } from './screens/actionPlan.js';
+import { loginScreen } from './screens/login.js';
 import { structureScreen } from './screens/structure.js';
 
 const NAV = [
@@ -245,11 +246,69 @@ window.addEventListener('error', event => {
   notifyError({ message: event.message, code: 'UI_ERROR' }, 'Unexpected error');
 });
 
-renderNav(location.hash.replace(/^#/, '') || '/');
-renderBreadcrumb('/', {});
-renderLive(null);
-router.start();
-renderFooter();
-watchRunningScan();
-setInterval(watchRunningScan, 5000);
-setInterval(renderFooter, 30000);
+let currentUser = null;
+
+function renderSignOut() {
+  if (!currentUser) return;
+  const button = el('button', {
+    class: 'foot-line foot-signout',
+    onclick: async () => {
+      try {
+        await api.logout();
+      } catch {
+        // Signing out locally matters more than the round trip succeeding.
+      }
+      location.reload();
+    },
+  }, [`Sign out (${currentUser.username})`]);
+  sidebarFoot.append(button);
+}
+
+function bootApp() {
+  renderNav(location.hash.replace(/^#/, '') || '/');
+  renderBreadcrumb('/', {});
+  renderLive(null);
+  router.start();
+  renderFooter().then(renderSignOut);
+  watchRunningScan();
+  setInterval(watchRunningScan, 5000);
+  setInterval(() => renderFooter().then(renderSignOut), 30000);
+}
+
+/**
+ * The app is not mounted until the session is known. Rendering first and
+ * reacting to 401s would fire a dozen requests that all fail before the user
+ * has seen a password box.
+ */
+async function start() {
+  let session;
+  try {
+    session = await api.session();
+  } catch {
+    // An unreachable server is not an auth problem; let the app mount and show
+    // its own connection error rather than a misleading login screen.
+    bootApp();
+    return;
+  }
+
+  if (!session.authRequired || session.user) {
+    currentUser = session.user;
+    bootApp();
+    return;
+  }
+
+  const login = loginScreen({
+    onSignedIn: user => {
+      currentUser = user;
+      login.destroy();
+      document.body.classList.remove('is-signed-out');
+      view.replaceChildren();
+      bootApp();
+    },
+  });
+  document.body.classList.add('is-signed-out');
+  view.replaceChildren(login.el);
+  login.focus();
+}
+
+start();

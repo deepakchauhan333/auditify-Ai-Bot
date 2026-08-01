@@ -128,6 +128,20 @@ export function loadConfig({ reload = false } = {}) {
   // Lets the test suite and one-off runs point at a throwaway database without
   // touching the user's config.json.
   if (process.env.RILLEX_DB_FILE) config.paths.dbFile = process.env.RILLEX_DB_FILE;
+
+  /**
+   * Container platforms configure through the environment, not through a file
+   * baked into the image. These are the settings a deployment has to change.
+   *
+   * `RILLEX_AUTH` cannot weaken anything on its own: a non-loopback host with
+   * auth off still refuses to start — see `startServer`.
+   */
+  if (process.env.RILLEX_HOST) config.server.host = process.env.RILLEX_HOST;
+  if (process.env.RILLEX_PORT) config.server.port = Number(process.env.RILLEX_PORT);
+  if (process.env.RILLEX_AUTH) config.auth.enabled = process.env.RILLEX_AUTH !== 'false';
+  if (process.env.RILLEX_TRUST_PROXY) config.auth.trustProxy = process.env.RILLEX_TRUST_PROXY !== 'false';
+  if (process.env.RILLEX_TELEGRAM_TOKEN) config.telegram.botToken = process.env.RILLEX_TELEGRAM_TOKEN;
+  if (process.env.RILLEX_TELEGRAM_CHAT) config.telegram.chatId = process.env.RILLEX_TELEGRAM_CHAT;
   for (const w of warnings) {
     logger.warn(w, 'config value out of range, clamped');
   }

@@ -324,6 +324,33 @@ something real to show.
 
 ---
 
+## Sharing it with other people
+
+The tool binds `127.0.0.1` and has no accounts, which is right for one machine.
+For a team there is an authentication layer: scrypt password hashing, sessions in
+SQLite, CSRF tokens on every write, and per-IP plus per-username lockout.
+
+```bash
+node src/cli.js user add deepak
+```
+
+Setting `server.host` to anything but loopback makes the server **refuse to
+start** unless authentication is on and an account exists. That is deliberate — a
+public deployment does not publish a report viewer, it publishes a crawler
+trigger, and a warning in a log gets missed.
+
+Netlify and Vercel cannot host this: it needs Chromium, a process that lives for
+the length of a scan, and a SQLite file that persists. A container or a VM can.
+There is a `Dockerfile`.
+
+Full guide, including the reverse-proxy configuration and a pre-flight
+checklist: [`docs/DEPLOY.md`](docs/DEPLOY.md).
+
+If the point is only to *show* results, `report --format html` produces one
+self-contained file and needs no server at all.
+
+---
+
 ## Please read
 
 Only scan sites you own or have permission to test. A deep scan of 1,000 URLs
@@ -345,6 +372,7 @@ sends around 38,000 requests. The tool enforces a per-domain rate cap and honour
 | [`docs/API.md`](docs/API.md) | REST and SSE contracts |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | Dark console design system |
 | [`docs/TELEGRAM.md`](docs/TELEGRAM.md) | Posting audits to a Telegram group |
+| [`docs/DEPLOY.md`](docs/DEPLOY.md) | Authentication and deploying beyond localhost |
 | [`docs/WORK.md`](docs/WORK.md) | Build plan and task checklist |
 
 ---
@@ -369,7 +397,7 @@ in the UI.
 Implemented through `docs/WORK.md` phase 8.
 
 ```bash
-npm test     # 20 files, 545 tests, no network, no live external site
+npm test     # 21 files, 575 tests, no network, no live external site
 ```
 
 The suite covers robots.txt precedence, URL normalisation, scorer determinism,

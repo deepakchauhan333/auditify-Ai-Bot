@@ -327,6 +327,39 @@ export const STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_loghits_path ON log_hits(analysis_id, path)`,
 
   /**
+   * Only used when the server is exposed beyond loopback. Passwords are stored
+   * as scrypt hashes; nothing here holds a plaintext credential.
+   */
+  `CREATE TABLE IF NOT EXISTS users (
+     username      TEXT PRIMARY KEY,
+     password_hash TEXT NOT NULL,
+     created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+     last_login_at TEXT
+   )`,
+
+  /** In SQLite rather than memory so a restart does not sign everyone out. */
+  `CREATE TABLE IF NOT EXISTS sessions (
+     id           TEXT PRIMARY KEY,
+     username     TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+     csrf_token   TEXT NOT NULL,
+     created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+     last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+     expires_at   TEXT NOT NULL,
+     ip           TEXT
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_user    ON sessions(username)`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)`,
+
+  /** Failed attempts, counted per username *and* per IP — see checkLockout. */
+  `CREATE TABLE IF NOT EXISTS login_failures (
+     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+     username   TEXT,
+     ip         TEXT,
+     at         TEXT NOT NULL DEFAULT (datetime('now'))
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_failures_at ON login_failures(at)`,
+
+  /**
    * Outbound links live apart from `links`. That table is the internal graph —
    * every row must resolve to a crawled URL for depth and PageRank to mean
    * anything — while these point at hosts we do not own and only ever get a

@@ -10,12 +10,29 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Read back from the cookie the server set. It is deliberately not HttpOnly:
+ * echoing it in a header is what proves a request came from our own page rather
+ * than from a form on someone else's site.
+ */
+function csrfToken() {
+  const match = /(?:^|;\s*)rillex_csrf=([^;]+)/.exec(document.cookie);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
 async function call(method, path, body, options = {}) {
+  const headers = body === undefined ? {} : { 'Content-Type': 'application/json' };
+  const token = UNSAFE.has(method) ? csrfToken() : null;
+  if (token) headers['X-Rillex-Csrf'] = token;
+
   const response = await fetch(path, {
     method,
-    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: options.signal,
+    credentials: 'same-origin',
   });
 
   if (response.status === 204) return null;
@@ -47,6 +64,12 @@ const query = params => {
 
 export const api = {
   health: () => call('GET', '/api/health'),
+
+  session: () => call('GET', '/api/auth/session'),
+  login: (username, password) => call('POST', '/api/auth/login', { username, password }),
+  logout: () => call('POST', '/api/auth/logout'),
+  changePassword: (currentPassword, newPassword) =>
+    call('POST', '/api/auth/password', { currentPassword, newPassword }),
 
   bots: params => call('GET', `/api/bots${query(params)}`),
   updateBot: (key, patch) => call('PATCH', `/api/bots/${encodeURIComponent(key)}`, patch),

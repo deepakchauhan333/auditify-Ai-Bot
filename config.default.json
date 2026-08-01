@@ -133,5 +133,13 @@
     "allowedChatIds": [],
     "postOnComplete": true,
     "minUrlsToPost": 1
+  },
+  "auth": {
+    "enabled": false,
+    "sessionHours": 12,
+    "minPasswordLength": 12,
+    "maxLoginAttempts": 10,
+    "lockoutMinutes": 15,
+    "trustProxy": false
   }
 }

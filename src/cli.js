@@ -188,6 +188,180 @@ program
     closeDb();
   });
 
+const userCommand = program.command('user').description('manage sign-in accounts for a public deployment');
+
+/**
+ * Read from stdin, never from an argument. A password on the command line lands
+ * in shell history and in the process list, where anyone on the machine can read it.
+ */
+const NEWLINE = String.fromCharCode(10);
+const TRAILING_CR = new RegExp(String.fromCharCode(13) + '$');
+
+/**
+ * Reads one line from stdin, never from an argument. A password on the command
+ * line lands in shell history and in the process list, where anyone on the
+ * machine can read it.
+ *
+ * Leftover input is kept between calls. Piped input arrives as a single chunk
+ * containing every line, and an earlier version discarded everything past the
+ * first newline — so `printf 'pw\npw\n' | rillex user add x` printed both
+ * prompts, created nothing, and exited without saying why.
+ */
+let stdinBuffer = '';
+let stdinEnded = false;
+
+async function readSecret(prompt) {
+  process.stdout.write(prompt);
+  const input = process.stdin;
+
+  const takeLine = () => {
+    const index = stdinBuffer.indexOf(NEWLINE);
+    if (index === -1) return null;
+    const line = stdinBuffer.slice(0, index);
+    stdinBuffer = stdinBuffer.slice(index + 1);
+    return line.replace(TRAILING_CR, '');
+  };
+
+  const buffered = takeLine();
+  if (buffered !== null) {
+    writeLines(['']);
+    return buffered;
+  }
+  if (stdinEnded) throw new Error('no more input — expected a password on stdin');
+
+  const line = await new Promise((resolve, reject) => {
+    const onData = chunk => {
+      stdinBuffer += chunk;
+      const found = takeLine();
+      if (found === null) return;
+      cleanup();
+      resolve(found);
+    };
+    const onEnd = () => {
+      stdinEnded = true;
+      cleanup();
+      // A trailing line with no newline is still a password.
+      if (stdinBuffer.length) {
+        const rest = stdinBuffer.replace(TRAILING_CR, '');
+        stdinBuffer = '';
+        resolve(rest);
+        return;
+      }
+      reject(new Error('no more input — expected a password on stdin'));
+    };
+    const cleanup = () => {
+      input.off('data', onData);
+      input.off('end', onEnd);
+      input.pause();
+    };
+
+    input.resume();
+    input.setEncoding('utf8');
+    input.on('data', onData);
+    input.on('end', onEnd);
+  });
+
+  writeLines(['']);
+  return line;
+}
+
+userCommand
+  .command('add <username>')
+  .description('create an account')
+  .action(async username => {
+    boot();
+    const { hashPassword } = await import('./server/auth.js');
+    const users = await import('./db/queries/users.js');
+    const name = username.trim().toLowerCase();
+
+    if (users.getUser(name)) {
+      writeLines([`User "${name}" already exists. Use \`user password ${name}\` to change it.`], process.stderr);
+      process.exitCode = 1;
+      closeDb();
+      return;
+    }
+
+    const password = await readSecret(`Password for ${name}: `);
+    const minimum = getConfig().auth?.minPasswordLength ?? 12;
+    if (password.length < minimum) {
+      writeLines([`Password must be at least ${minimum} characters.`], process.stderr);
+      process.exitCode = 1;
+      closeDb();
+      return;
+    }
+    if (password !== await readSecret('Repeat it: ')) {
+      writeLines(['The two passwords do not match.'], process.stderr);
+      process.exitCode = 1;
+      closeDb();
+      return;
+    }
+
+    users.createUser({ username: name, passwordHash: hashPassword(password) });
+    writeLines([
+      `Created "${name}".`,
+      '',
+      'Authentication is only enforced when auth.enabled is true in config.json.',
+      'A non-loopback server.host will refuse to start without it.',
+    ]);
+    closeDb();
+  });
+
+userCommand
+  .command('password <username>')
+  .description('change an account password — ends every session for that user')
+  .action(async username => {
+    boot();
+    const { hashPassword } = await import('./server/auth.js');
+    const users = await import('./db/queries/users.js');
+    const name = username.trim().toLowerCase();
+
+    if (!users.getUser(name)) {
+      writeLines([`No user "${name}".`], process.stderr);
+      process.exitCode = 1;
+      closeDb();
+      return;
+    }
+
+    const password = await readSecret(`New password for ${name}: `);
+    const minimum = getConfig().auth?.minPasswordLength ?? 12;
+    if (password.length < minimum) {
+      writeLines([`Password must be at least ${minimum} characters.`], process.stderr);
+      process.exitCode = 1;
+      closeDb();
+      return;
+    }
+
+    users.setPassword(name, hashPassword(password));
+    const ended = users.deleteSessionsFor(name);
+    writeLines([`Password changed. ${ended} session${ended === 1 ? '' : 's'} ended.`]);
+    closeDb();
+  });
+
+userCommand
+  .command('remove <username>')
+  .description('delete an account and all of its sessions')
+  .action(async username => {
+    boot();
+    const users = await import('./db/queries/users.js');
+    const removed = users.deleteUser(username.trim().toLowerCase());
+    writeLines([removed ? `Removed "${username}".` : `No user "${username}".`]);
+    if (!removed) process.exitCode = 1;
+    closeDb();
+  });
+
+userCommand
+  .command('list')
+  .description('list accounts')
+  .action(async () => {
+    boot();
+    const users = await import('./db/queries/users.js');
+    const rows = users.listUsers();
+    writeLines(rows.length
+      ? rows.map(u => `  ${u.username.padEnd(24)} created ${u.createdAt}  last login ${u.lastLoginAt ?? 'never'}`)
+      : ['No accounts. Create one with: node src/cli.js user add <username>']);
+    closeDb();
+  });
+
 program
   .command('telegram')
   .description('run the Telegram bot — /scan from a group, results posted back')
