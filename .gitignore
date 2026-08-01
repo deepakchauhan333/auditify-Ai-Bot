@@ -8,3 +8,7 @@ coverage/
 
 # Local machine settings, not project configuration.
 .claude/settings.local.json
+
+# Generated exports. They contain crawled site data and are rebuilt on demand.
+report.html
+*.report.html
