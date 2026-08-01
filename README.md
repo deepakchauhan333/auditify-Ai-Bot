@@ -324,6 +324,21 @@ something real to show.
 
 ---
 
+## Running audits for free, with no server
+
+`.github/workflows/audit.yml` runs the crawler on GitHub's machines. Actions →
+Audit → *Run workflow*, type a URL, and the report is attached to the run when it
+finishes, with the headline numbers printed on the run page itself.
+
+Free minutes come with every repository. `sites.txt` drives a weekly scheduled
+run. Two optional secrets make every run post to Telegram as well.
+
+No hosting, no cost, nothing to keep alive. What it cannot do is give anyone a
+live dashboard to click around in — for that the tool has to be running
+somewhere.
+
+---
+
 ## Sharing it with other people
 
 The tool binds `127.0.0.1` and has no accounts, which is right for one machine.

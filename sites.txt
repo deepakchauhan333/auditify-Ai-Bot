@@ -1,0 +1,3 @@
+# One URL per line. Used by the scheduled Monday run.
+# Lines starting with # are ignored.
+https://example.com/

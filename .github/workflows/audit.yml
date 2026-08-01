@@ -1,0 +1,148 @@
+name: Audit
+
+# Runs the crawler on GitHub's machines instead of yours.
+#
+# There is no server to host and nothing to pay for. GitHub Actions gives every
+# repository free minutes, the runner already has enough memory for Chromium,
+# and the finished report is attached to the run as a downloadable file that only
+# people with access to the repository can see.
+#
+# What this cannot do is let someone click "New scan" in a browser — for that the
+# tool has to be running somewhere. This is for scheduled and on-demand audits
+# whose output is a report, which is what most audits actually are.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'URL or domain to audit'
+        required: true
+        default: 'https://example.com'
+      mode:
+        description: 'quick (6 bots, no JS) · standard (renders JS) · deep (all 38 bots)'
+        required: true
+        default: 'standard'
+        type: choice
+        options: [quick, standard, deep]
+      sitemap:
+        description: 'Crawl every URL in the sitemap instead of the single page'
+        required: false
+        default: false
+        type: boolean
+      max_urls:
+        description: 'Cap on sitemap URLs, so a big site cannot run for hours'
+        required: false
+        default: '100'
+
+  schedule:
+    # Monday 06:00 UTC. Edit sites.txt to change what gets audited.
+    - cron: '0 6 * * 1'
+
+# One audit at a time. Two runs writing the same database is not a situation
+# worth handling when queueing costs nothing.
+concurrency:
+  group: audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    env:
+      # Resolved here because the `secrets` context is not reliably readable from
+      # a step-level `if`. An earlier version tested a variable defined in the
+      # step's own `env:` block, which is not populated until after `if` has
+      # already been evaluated — so the Telegram step could never have run.
+      HAS_TELEGRAM: ${{ secrets.RILLEX_TELEGRAM_TOKEN != '' && secrets.RILLEX_TELEGRAM_CHAT != '' }}
+    # A deep scan of a few hundred URLs is slow; the default 360-minute ceiling
+    # would burn a month of free minutes on one stuck run.
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Only Chromium. Installing all three browsers triples the download for
+      # engines this tool never launches.
+      - run: npx playwright install --with-deps chromium
+
+      - name: Build the URL list
+        id: urls
+        env:
+          TARGET: ${{ inputs.target }}
+          USE_SITEMAP: ${{ inputs.sitemap }}
+          MAX_URLS: ${{ inputs.max_urls }}
+        run: |
+          if [ -z "$TARGET" ]; then
+            # Scheduled run: audit whatever sites.txt lists.
+            if [ ! -f sites.txt ]; then
+              echo "No sites.txt and no target supplied — nothing to audit." >&2
+              exit 1
+            fi
+            cp sites.txt urls.txt
+            echo "name=scheduled audit" >> "$GITHUB_OUTPUT"
+          elif [ "$USE_SITEMAP" = "true" ]; then
+            node tools/ci/collect-sitemap.js "$TARGET" "${MAX_URLS:-100}" > urls.txt
+            echo "name=$TARGET (sitemap)" >> "$GITHUB_OUTPUT"
+          else
+            echo "$TARGET" > urls.txt
+            echo "name=$TARGET" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Auditing $(wc -l < urls.txt) URL(s)"
+
+      - name: Run the audit
+        env:
+          # A public runner has no relationship with the sites being crawled, so
+          # the transparent user agent is the honest choice here.
+          RILLEX_DB_FILE: ${{ github.workspace }}/audit.db
+        run: |
+          node src/cli.js scan \
+            --urls urls.txt \
+            --mode "${{ inputs.mode || 'standard' }}" \
+            --name "${{ steps.urls.outputs.name }}" \
+            --yes \
+            --out report.json
+
+      - name: Build the reports
+        env:
+          RILLEX_DB_FILE: ${{ github.workspace }}/audit.db
+        run: |
+          SCAN=$(node tools/ci/last-scan-id.js)
+          node src/cli.js report --scan "$SCAN" --format html     --out report.html
+          node src/cli.js report --scan "$SCAN" --format csv      --out urls.csv
+          node src/cli.js report --scan "$SCAN" --format bots-csv --out bots.csv
+          echo "SCAN_ID=$SCAN" >> "$GITHUB_ENV"
+
+      # Private to whoever can see the repository, free, kept for 90 days.
+      # Publishing to Pages would put a client's audit on the open web.
+      - name: Attach the reports to this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-${{ github.run_number }}
+          path: |
+            report.html
+            report.json
+            urls.csv
+            bots.csv
+          retention-days: 90
+
+      - name: Post to Telegram
+        # Optional. Skipped silently when the secret is not configured, so a fork
+        # or a fresh clone does not fail on it.
+        if: env.HAS_TELEGRAM == 'true'
+        env:
+          RILLEX_TELEGRAM_TOKEN: ${{ secrets.RILLEX_TELEGRAM_TOKEN }}
+          RILLEX_TELEGRAM_CHAT: ${{ secrets.RILLEX_TELEGRAM_CHAT }}
+          RILLEX_DB_FILE: ${{ github.workspace }}/audit.db
+        run: node src/cli.js share --scan "$SCAN_ID"
+
+      - name: Summarise on the run page
+        if: always()
+        env:
+          RILLEX_DB_FILE: ${{ github.workspace }}/audit.db
+        run: node tools/ci/summary.js >> "$GITHUB_STEP_SUMMARY"

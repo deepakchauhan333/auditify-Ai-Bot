@@ -99,6 +99,49 @@ a suspected compromise is worthless if the attacker's session survives it.
 
 ---
 
+## Free: run the audit on GitHub, host nothing
+
+The cheapest deployment is no deployment. `.github/workflows/audit.yml` runs the
+crawler on GitHub's machines and attaches the report to the run.
+
+Free minutes come with every repository — 2,000 a month on a private one,
+unlimited on a public one — and a runner has plenty of memory for Chromium. A
+standard scan of 100 URLs takes about six minutes of that.
+
+**On demand:** Actions → Audit → *Run workflow*. Type a URL, pick a mode, tick
+*sitemap* to crawl the whole site.
+
+**Weekly:** edit `sites.txt`. The scheduled run audits everything listed there
+every Monday.
+
+**The output** lands in two places: a summary table on the run page itself —
+score, blocked pages, AI-blind pages and the top ten fixes, readable without
+downloading anything — and `report.html`, `report.json`, `urls.csv` and
+`bots.csv` attached as artifacts, kept 90 days.
+
+Artifacts rather than GitHub Pages, deliberately. Pages is public, and a client's
+audit on the open web is not yours to publish.
+
+Add two repository secrets and every run also posts to Telegram:
+
+| Secret | Value |
+|---|---|
+| `RILLEX_TELEGRAM_TOKEN` | Bot token |
+| `RILLEX_TELEGRAM_CHAT` | Chat id |
+
+Without them the step skips silently, so a fresh clone does not fail on it.
+
+### What this cannot do
+
+Nobody can open a browser and click *New scan* — there is no server running. Each
+run starts with an empty database, so there is no history to compare against and
+no URL explorer to click through. It produces reports, not a live dashboard.
+
+For most audit work that is the whole job. When it is not, run the tool locally,
+or deploy it.
+
+---
+
 ## Railway or Render — no local Docker needed
 
 The easiest route, and the one that does not require installing anything.
