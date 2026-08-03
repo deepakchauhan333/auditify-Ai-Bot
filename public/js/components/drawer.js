@@ -71,7 +71,6 @@ export function openDrawer({ title, subtitle = null, header = null, body, onClos
   // or non-compositing tab leaves focus outside the dialog, which breaks the
   // trap and strands keyboard users behind the backdrop.
   closeButton.focus();
-  requestAnimationFrame(() => panel.classList.add('is-open'));
 
   return { close, el: panel };
 }

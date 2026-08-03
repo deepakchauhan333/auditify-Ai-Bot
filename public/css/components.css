@@ -185,23 +185,55 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
   animation: fade var(--dur-base) var(--ease);
 }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+/**
+ * A centred dialog rather than a side panel.
+ *
+ * A URL report is 20-odd findings with fix steps — long-form reading. Pinned to
+ * the right edge it was a narrow column beside a dashboard nobody was looking
+ * at any more. Centred it gets the width the content needs and the page behind
+ * it stops competing for attention.
+ *
+ * The markup, focus trap and Esc handling are unchanged; this is presentation.
+ */
 .drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 92vw); z-index: 41;
-  background: var(--bg-1); border-left: 1px solid var(--line-strong);
-  box-shadow: -16px 0 40px rgba(0, 0, 0, 0.5);
-  display: flex; flex-direction: column;
-  transform: translateX(100%); transition: transform var(--dur-slow) var(--ease);
+  position: fixed; z-index: 41;
+  top: 50%; left: 50%;
+  width: min(900px, 94vw); max-height: 88vh;
+  background: var(--bg-1); border: 1px solid var(--line-strong); border-radius: var(--r-lg);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  display: flex; flex-direction: column; overflow: hidden;
+  transform: translate(-50%, -50%);
+
+  /*
+   * The entrance animates scale only, never opacity.
+   *
+   * An animation sits on its first keyframe until it advances, and it does not
+   * advance in a throttled or non-compositing tab. Fading in from zero left the
+   * report open and completely invisible; scaling from 0.97 leaves it readable
+   * even in the pathological case, which is the whole point.
+   */
+  animation: drawer-in var(--dur-base) var(--ease);
 }
-.drawer.is-open { transform: translateX(0); }
+@keyframes drawer-in {
+  from { transform: translate(-50%, -50%) scale(0.97); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer { animation: none; }
+}
+
+/* Narrow screens have no room to centre anything — use the full sheet. */
+@media (max-width: 700px) {
+  .drawer { width: 100vw; max-height: 100vh; height: 100%; border-radius: 0; border: 0; }
+}
 .drawer-head {
   display: flex; align-items: flex-start; gap: var(--sp-3);
-  padding: var(--sp-4); border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg-1);
+  padding: var(--sp-4); border-bottom: 1px solid var(--line); background: var(--bg-1); flex-shrink: 0;
 }
 .drawer-title { flex: 1; min-width: 0; }
 .drawer-url { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-sub { font-size: 11px; margin-top: 2px; }
 .drawer-close { font-size: 20px; line-height: 1; padding: 0 var(--sp-2); }
-.drawer-body { overflow-y: auto; padding: var(--sp-4); display: grid; gap: var(--sp-3); }
+.drawer-body { overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-4); display: grid; gap: var(--sp-3); flex: 1; }
 body.has-drawer { overflow: hidden; }
 
 .collapsible { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-2); }
