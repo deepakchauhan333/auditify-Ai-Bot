@@ -276,6 +276,21 @@ Upload a server `access.log` and the tool will:
 The simulator tells you what a bot *would* get. The log tells you what bots
 *actually took*. Together they close the loop.
 
+The raw numbers are there, but the screen leads with what they mean. Every
+analysis gets a 0–100 score, a one-line verdict, and findings written for
+somebody who has never opened a log file:
+
+> **Something is faking a bot identity** — Traffic on your site is claiming to be
+> a well-known crawler, but it is not. It came from computers that do not belong
+> to the company it named.
+>
+> 31 of the visits — 9.8% of everything in this file
+> 198.51.100.20 — claimed to be gptbot · 31 visits
+
+Each one carries why it happens, numbered steps a non-technical person can hand
+to a developer, how to check the fix worked, and a single line written to be
+forwarded to a client as-is.
+
 ---
 
 ## What it deliberately does not do
@@ -436,7 +451,7 @@ in the UI.
 Implemented through `docs/WORK.md` phase 8.
 
 ```bash
-npm test     # 22 files, 600 tests, no network, no live external site
+npm test     # 23 files, 617 tests, no network, no live external site
 ```
 
 The suite covers robots.txt precedence, URL normalisation, scorer determinism,

@@ -101,7 +101,12 @@
   },
   "logs": {
     "ipRangeTtlDays": 30,
-    "maxLines": 5000000
+    "maxLines": 5000000,
+    "spoofedWarnPct": 1,
+    "errorWarnPct": 2,
+    "assetShareWarnPct": 60,
+    "dominanceWarnPct": 90,
+    "redirectWarnPct": 15
   },
   "crawl": {
     "followLinks": false,

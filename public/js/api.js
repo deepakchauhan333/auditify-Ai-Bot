@@ -126,6 +126,7 @@ export const api = {
 
   logs: () => call('GET', '/api/logs'),
   log: id => call('GET', `/api/logs/${id}`),
+  logFindings: id => call('GET', `/api/logs/${id}/findings`),
   logHits: (id, params) => call('GET', `/api/logs/${id}/hits${query(params)}`),
   neverCrawled: (id, scanId, limit) => call('GET', `/api/logs/${id}/never-crawled${query({ scanId, limit })}`),
   deleteLog: id => call('DELETE', `/api/logs/${id}`),

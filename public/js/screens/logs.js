@@ -1,6 +1,7 @@
 import { el, fmt, createDisposer } from '../util.js';
 import { api } from '../api.js';
 import { emptyState, panel } from '../components/ui.js';
+import { logVerdict, logFinding } from '../components/logFindings.js';
 import { notify, notifyError } from '../components/toast.js';
 
 const VERDICT_TONE = {
@@ -127,15 +128,34 @@ export async function logsScreen({ query, navigate }) {
       }
     });
 
+    let verdict = null;
+    try {
+      verdict = await api.logFindings(id);
+    } catch (err) {
+      notifyError(err, 'Could not read the log findings');
+    }
+
     detailHost.replaceChildren(
       panel(analysis.name, el('div', { class: 'stack' }, [
         el('p', { class: 'dim mono', text: `${fmt.int(analysis.lineCount)} lines · ${analysis.dateFrom ?? '—'} → ${analysis.dateTo ?? '—'}` }),
-        el('div', { class: 'grid-metrics' }, [
-          metricTile('Bot hits', fmt.int(summary.totals?.hits)),
-          metricTile('Spoofed', fmt.int(summary.totals?.spoofed), summary.totals?.spoofed ? 'var(--bad)' : null),
-          metricTile('Distinct IPs', fmt.int(summary.totals?.distinctIps)),
-          metricTile('Bots seen', fmt.int(perBot.length)),
-        ]),
+        verdict ? logVerdict(verdict) : null,
+      ])),
+
+      ...(verdict?.findings.length ? [panel(
+        `What this means (${verdict.findings.length})`,
+        el('div', { class: 'stack' }, verdict.findings.map(logFinding)),
+      )] : []),
+
+      ...(verdict && !verdict.findings.length && verdict.score !== null ? [panel(
+        'What this means',
+        el('p', { text: 'Nothing is wrong. Bots are reaching this site, getting real pages, and nobody is impersonating them.' }),
+      )] : []),
+
+      panel('The numbers behind it', el('div', { class: 'grid-metrics' }, [
+        metricTile('Bot visits', fmt.int(summary.totals?.hits)),
+        metricTile('Fake bots', fmt.int(summary.totals?.spoofed), summary.totals?.spoofed ? 'var(--bad)' : null),
+        metricTile('Distinct addresses', fmt.int(summary.totals?.distinctIps)),
+        metricTile('Bots seen', fmt.int(perBot.length)),
       ])),
 
       panel('Per bot', perBot.length

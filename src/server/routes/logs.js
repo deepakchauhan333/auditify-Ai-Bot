@@ -4,6 +4,7 @@ import { mkdir, stat, unlink } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { analyzeLogFile, listAnalyses, getAnalysis, listHits, neverCrawled } from '../../logs/analyzer.js';
+import { logFindings } from '../../logs/findings.js';
 import { getScan } from '../../db/queries/scans.js';
 import { getDb } from '../../db/index.js';
 import { getConfig, resolvePath } from '../../config.js';
@@ -77,6 +78,32 @@ logsRouter.get('/:id', (req, res) => {
     createdAt: analysis.created_at,
     summary: analysis.summary,
   });
+});
+
+/**
+ * The plain-language layer: a score, a verdict, and every finding with what it
+ * means and what to do. The raw summary above is the numbers; this is what they
+ * are telling you.
+ */
+logsRouter.get('/:id/findings', (req, res) => {
+  const id = requireIntParam(req.params.id, 'analysis id');
+  if (!getAnalysis(id)) throw notFoundError('no such log analysis');
+
+  const findings = logFindings(id);
+  if (!findings) {
+    // A log with no recognisable hits is a finding about the file, not the site.
+    res.json({
+      analysisId: id,
+      score: null,
+      grade: 'unknown',
+      headline: 'Nothing in this file could be read as web traffic.',
+      findings: [],
+      counts: { critical: 0, high: 0, medium: 0, low: 0 },
+      stats: null,
+    });
+    return;
+  }
+  res.json(findings);
 });
 
 logsRouter.get('/:id/hits', (req, res) => {

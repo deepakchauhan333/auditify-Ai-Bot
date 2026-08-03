@@ -1,0 +1,164 @@
+{
+  "LOG_SPOOFED_BOTS": {
+    "severity": "critical",
+    "title": "Something is faking a bot identity",
+    "plain": "Traffic on your site is claiming to be a well-known crawler, but it is not. It came from computers that do not belong to the company it named.",
+    "why": "Anyone can put any name in the label their software sends. The real test is whether the request came from a computer that company owns, and these did not. Scrapers use the disguise because most sites wave anything with a familiar name straight through — so this traffic is reading your content, and your usual bot rules are not stopping it.",
+    "cause": "Content scrapers, competitors copying your pages, or automated data collection tools. Sometimes a monitoring service you set up yourself that borrows a crawler name.",
+    "fix": "Verify bots by where they come from, not by what they call themselves.",
+    "how": [
+      "Check the addresses shown above against anything you run yourself. If you recognise one as your own monitoring tool, ignore it — the rest are outsiders.",
+      "Ask your developer to check the visitor address before trusting the name. Every major crawler publishes the addresses it uses, and Cloudflare and most hosting panels have a one-click \"verified bots only\" setting that does this for you.",
+      "Do not block the addresses one at a time. They change, and you will be doing it forever.",
+      "Re-upload a log after a week and confirm the fake traffic has dropped."
+    ],
+    "verify": "Upload a fresh log in a week. The fake-visit count shown above should be near zero.",
+    "clientNote": "Something is copying your content while pretending to be a search engine. Worth fixing."
+  },
+  "LOG_SERVER_ERRORS": {
+    "severity": "critical",
+    "title": "Your server is breaking when bots visit",
+    "plain": "Search engines asked for pages and your server crashed instead of answering.",
+    "why": "These are your server's own failures, not missing pages. When a search engine hits enough of them it slows down and eventually stops visiting, because it assumes the site cannot cope. Pages that fail repeatedly get dropped from search results.",
+    "cause": "The site running out of memory or database connections under load, a bug on specific pages, or a plugin timing out. Bots often hit pages real visitors rarely reach, which is why they find these first.",
+    "fix": "Get your developer to look at the failing pages shown above.",
+    "how": [
+      "Send your developer the failing pages shown above and the times they failed.",
+      "Ask them to check the server error log for those exact times — the real cause is recorded there.",
+      "If failures cluster at one time of day, the server is running out of capacity rather than having a bug.",
+      "Fix the pages, then upload a new log to confirm."
+    ],
+    "verify": "Open the failing pages in a browser. If they load fine for you, the problem only appears under load — the server log will say why.",
+    "clientNote": "Some pages crash when search engines visit. This directly costs rankings."
+  },
+  "LOG_NOT_FOUND": {
+    "severity": "high",
+    "title": "Bots keep asking for pages that no longer exist",
+    "plain": "Search engines are repeatedly requesting pages that have been deleted or moved.",
+    "why": "Every one of these is a wasted visit. Search engines give each site a limited amount of attention, and spending it on missing pages means fewer visits to the pages you actually want found. It also means something is still linking to the old addresses.",
+    "cause": "Pages deleted without a forwarding rule, a site redesign that changed addresses, or old links on other websites still pointing at the previous structure.",
+    "fix": "Forward the old addresses to the pages that replaced them.",
+    "how": [
+      "Look at the missing pages shown above, most-requested first.",
+      "For each, decide where it should now go — usually a replacement page, sometimes the section it belonged to.",
+      "Ask your developer to set up a permanent redirect from the old address to the new one.",
+      "Where there is no sensible replacement, leaving it missing is correct — just make sure nothing on your own site still links to it.",
+      "Upload a new log in two weeks; the requests should have stopped."
+    ],
+    "verify": "Open one of the addresses shown above in a browser. It should land on a real page, not an error.",
+    "clientNote": "Search engines are wasting their time on deleted pages instead of your real ones."
+  },
+  "LOG_BOTS_FORBIDDEN": {
+    "severity": "high",
+    "title": "Your server is turning bots away at the door",
+    "plain": "Some search engines and AI assistants were refused entry to your site.",
+    "why": "This is your server actively rejecting them, not a missing page. A bot that keeps getting refused stops trying. If a search engine is on the list, your pages will not appear in that search engine. If an AI assistant is on the list, it cannot read or cite your site.",
+    "cause": "Almost always a security product — Cloudflare, a firewall, or a hosting company's bot protection — treating a legitimate crawler as an attack. Occasionally a deliberate block that nobody revisited.",
+    "fix": "Decide which of these you actually want to keep out, then let the rest in.",
+    "how": [
+      "Read the list above. Search engines being refused is nearly always a mistake worth fixing today.",
+      "AI assistants are a business decision: allowing them means your content can be quoted in AI answers, blocking them means it cannot. Either is valid — but it should be a decision, not an accident.",
+      "In Cloudflare this is under Security → Bots, or the WAF rules. Your host will have an equivalent.",
+      "Add the ones you want to an allow list rather than turning protection off entirely.",
+      "Upload a new log and confirm they are getting through."
+    ],
+    "verify": "The bots you allowed should show normal visits, not refusals, in the next log.",
+    "clientNote": "Your security settings are blocking search engines. They cannot list what they cannot reach."
+  },
+  "LOG_RATE_LIMITED": {
+    "severity": "medium",
+    "title": "Bots are being told to slow down",
+    "plain": "Your server told search engines they were asking for too much, too fast.",
+    "why": "Search engines respect this and back off — which is the point — but if it happens a lot they visit less often overall, and new pages take longer to appear. It can also mean the limit is set too tightly for normal crawling.",
+    "cause": "A rate limit on the server or CDN tuned for attack traffic rather than for search engines, which naturally arrive in bursts.",
+    "fix": "Raise the limit for verified search engines, or exempt them.",
+    "how": [
+      "Check what your rate limit is set to, and compare it with the burst sizes shown above.",
+      "Exempt verified search engines from the limit — most CDNs and firewalls support this directly.",
+      "Keep the limit for everything else. It is doing useful work against real attacks.",
+      "Upload a new log and confirm the count drops."
+    ],
+    "verify": "The next log should show few or no \"slow down\" responses to real search engines.",
+    "clientNote": "The site is throttling search engines. Not urgent, but it slows down how fast new pages get found."
+  },
+  "LOG_NO_AI_CRAWLERS": {
+    "severity": "medium",
+    "title": "No AI assistant has visited this site",
+    "plain": "ChatGPT, Claude, Perplexity and the other AI crawlers do not appear anywhere in this log.",
+    "why": "If they never visit, they never read your content, and they cannot mention your business when someone asks them a question. More people every month start their search in an AI assistant rather than a search engine.",
+    "cause": "Usually robots.txt telling them not to come, or a firewall refusing them before they get far enough to be logged. Sometimes the log period is simply too short — they visit less often than Google.",
+    "fix": "Check whether you are blocking them, and decide whether you mean to.",
+    "how": [
+      "Open yoursite.com/robots.txt and look for GPTBot, ClaudeBot, PerplexityBot or CCBot. If any is followed by \"Disallow: /\", that is the block.",
+      "Decide deliberately. Allowing them means your content can be quoted in AI answers, usually with a link. Blocking them protects the content from being used in training. Both are reasonable — pick one on purpose.",
+      "If robots.txt is clear, the block is at the firewall instead — the finding above about refused bots will show it.",
+      "This tool's crawl-side scan tells you what each AI crawler would receive, which is the other half of the picture.",
+      "If a log only covers a few days, try a longer one before concluding they never come."
+    ],
+    "verify": "After changing robots.txt, upload a log covering the following two weeks.",
+    "clientNote": "AI assistants are not reading your site, so they cannot recommend you."
+  },
+  "LOG_CRAWL_BUDGET_ON_ASSETS": {
+    "severity": "low",
+    "title": "Most bot visits are spent on images and styling files",
+    "plain": "Search engines are spending most of their time on your site downloading pictures, fonts and styling files rather than reading pages.",
+    "why": "Search engines do need some of these to see your pages the way a visitor does, so a share of this is healthy. When it dominates, it usually means those files are not being cached — so they get downloaded again and again — and the attention spent on them is attention not spent on your content.",
+    "cause": "Missing cache settings on images and styling files, so bots re-download identical files on every visit.",
+    "fix": "Let bots cache these files instead of fetching them repeatedly.",
+    "how": [
+      "Ask your developer to set long cache headers on images, fonts, styling and script files.",
+      "If a CDN sits in front of your site, this is usually one setting.",
+      "Do not block these files from bots. Search engines need them to see your pages properly — this is about caching, not blocking.",
+      "Upload a new log in a few weeks and compare the share."
+    ],
+    "verify": "The share shown above should fall in the next log.",
+    "clientNote": "Search engines are re-downloading the same images over and over. Minor, but it wastes their time."
+  },
+  "LOG_ONE_BOT_DOMINATES": {
+    "severity": "low",
+    "title": "One bot is doing nearly all the visiting",
+    "plain": "A single crawler accounts for almost all the bot traffic here, and the others barely appear.",
+    "why": "Not a problem on its own — Google usually visits most. Worth a look because the alternative explanation is that the others are being blocked or cannot get in, which the other findings on this page would confirm.",
+    "cause": "Normal for most sites. Occasionally it means everything else is being turned away.",
+    "fix": "Check the other findings before treating this as an issue.",
+    "how": [
+      "If nothing else on this page mentions blocking or refusals, this is normal and needs no action.",
+      "If bots are being refused, fix that first — this finding will resolve itself.",
+      "A short log period can also cause it, since less frequent crawlers may not appear at all."
+    ],
+    "verify": "Compare against a log covering a longer period.",
+    "clientNote": "Mostly one search engine visits. Usually normal."
+  },
+  "LOG_HEAVY_REDIRECTS": {
+    "severity": "medium",
+    "title": "Bots keep getting forwarded instead of getting the page",
+    "plain": "A large share of visits are being sent somewhere else rather than being answered directly.",
+    "why": "Each forward is an extra round trip before anything useful is delivered. A few are perfectly normal. At this level it usually means something is still pointing at old addresses — an old sitemap, out-of-date internal links, or a chain of forwards where one would do.",
+    "cause": "A site move or restructure where the old addresses are still being advertised, or www / non-www and http / https rules forwarding traffic that should have been sent to the final address in the first place.",
+    "fix": "Point everything at the final address directly.",
+    "how": [
+      "Check that your sitemap lists the final addresses, not ones that forward.",
+      "Ask your developer to update internal links to point at the destination directly.",
+      "Look for chains — one address forwarding to a second which forwards to a third. Collapse them into one step.",
+      "Upload a new log and confirm the share has dropped."
+    ],
+    "verify": "The share shown above should fall once the sitemap and internal links are updated.",
+    "clientNote": "Search engines are being bounced around instead of getting pages directly. Slows down crawling."
+  },
+  "LOG_NO_BOT_TRAFFIC": {
+    "severity": "high",
+    "title": "No search engine appears in this log at all",
+    "plain": "This log contains visits, but none of them are from a recognised search engine or AI crawler.",
+    "why": "Either nothing is finding your site, or this log does not contain what we need. The second is far more common — and worth ruling out before anyone worries.",
+    "cause": "Usually the log covers a very short period, or it is from a load balancer or CDN that records its own traffic rather than real visitors. Occasionally the site genuinely is not being found.",
+    "fix": "Check the log first, the site second.",
+    "how": [
+      "Confirm the log covers at least a week. Search engines do not visit every site every day.",
+      "Confirm it is the web server's access log, not an error log or an application log.",
+      "If your site sits behind Cloudflare or similar, the origin server may only see filtered traffic — get the log from the CDN instead.",
+      "If the log is genuinely right and still empty, the site may be brand new or blocked at the network level. Check Google Search Console next."
+    ],
+    "verify": "A correct access log from a live site will always contain some search engine traffic.",
+    "clientNote": "We could not find any search engine visits in this file. Usually the file, not the site."
+  }
+}
