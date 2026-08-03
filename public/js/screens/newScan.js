@@ -2,11 +2,14 @@ import { el, fmt, debounce, createDisposer } from '../util.js';
 import { api } from '../api.js';
 import { emptyState } from '../components/ui.js';
 import { notify, notifyError } from '../components/toast.js';
+import { resolveBots, estimateMs, modeDetail } from '../botSelection.js';
 
+// Bot counts and timings are derived from the live selection, never hardcoded —
+// see public/js/botSelection.js.
 const MODES = [
-  { id: 'quick', label: 'Quick', detail: 'No rendering · 6 core bots', perUrlMs: 240 },
-  { id: 'standard', label: 'Standard', detail: 'Renders · 6 core bots on all URLs, 38 on a 100-URL sample', perUrlMs: 1200 },
-  { id: 'deep', label: 'Deep', detail: 'Renders · all 38 bots on every URL', perUrlMs: 2820 },
+  { id: 'quick', label: 'Quick' },
+  { id: 'standard', label: 'Standard' },
+  { id: 'deep', label: 'Deep' },
 ];
 
 const TABS = [
@@ -34,7 +37,21 @@ export async function newScanScreen({ navigate }) {
   } catch (err) {
     notifyError(err, 'Could not load the bot registry');
   }
-  state.botKeys = new Set(bots.map(bot => bot.key));
+  /**
+   * Null until the user touches the picker, so each mode's own default applies —
+   * quick means the core bots, standard and deep mean everything. Pre-filling
+   * the set with all 38 made every mode look like an explicit choice of 38, and
+   * quick mode silently stopped defaulting to six.
+   */
+  const effectiveBots = () => new Set(resolveBots(bots, state.mode, state.botKeys));
+
+  /** The first toggle turns the mode's default into an explicit selection. */
+  function editBots(change) {
+    if (!state.botKeys) state.botKeys = effectiveBots();
+    change(state.botKeys);
+    renderBotSelector();
+    renderModes();
+  }
 
   const root = el('div', { class: 'screen screen--narrow stack' });
   const nameInput = el('input', { class: 'input', type: 'text', placeholder: 'Auto-filled from the first URL', id: 'scan-name' });
@@ -109,7 +126,12 @@ export async function newScanScreen({ navigate }) {
     modeGrid.replaceChildren();
     const count = state.urlCount;
     for (const mode of MODES) {
-      const botCount = mode.id === 'quick' ? bots.filter(bot => bot.isCore).length : bots.length;
+      // Exactly what the server will probe for this mode and this selection.
+      const botCount = resolveBots(bots, mode.id, state.botKeys).length;
+      const ms = estimateMs({
+        mode: mode.id, urlCount: count, botCount,
+        totalBots: bots.length, coreBots: bots.filter(bot => bot.isCore).length,
+      });
       const card = el('label', { class: `mode-card${state.mode === mode.id ? ' is-active' : ''}` }, [
         el('input', {
           type: 'radio',
@@ -119,18 +141,20 @@ export async function newScanScreen({ navigate }) {
           onchange: () => {
             state.mode = mode.id;
             renderModes();
+            renderBotSelector();
           },
         }),
         el('span', { class: 'mode-label', text: mode.label }),
-        el('span', { class: 'mode-detail dim', text: mode.detail }),
-        el('span', { class: 'mode-eta mono', text: count ? `~${fmt.duration(count * mode.perUrlMs)} · ${botCount} bots` : `${botCount} bots` }),
+        el('span', { class: 'mode-detail dim', text: modeDetail(mode.id, botCount) }),
+        el('span', { class: 'mode-eta mono', text: ms ? `~${fmt.duration(ms)} · ${botCount} bots` : `${botCount} bots` }),
       ]);
       modeGrid.append(card);
     }
   }
 
   function renderBotSelector() {
-    botSummary.textContent = `${state.botKeys.size} of ${bots.length} bots selected`;
+    const active = effectiveBots();
+    botSummary.textContent = `${active.size} of ${bots.length} bots selected`;
     botPanel.replaceChildren();
 
     for (const tier of ['search', 'ai', 'social', 'control']) {
@@ -144,12 +168,13 @@ export async function newScanScreen({ navigate }) {
             class: 'chip-link',
             type: 'button',
             onclick: () => {
-              const allOn = tierBots.every(bot => state.botKeys.has(bot.key));
-              for (const bot of tierBots) {
-                if (allOn) state.botKeys.delete(bot.key);
-                else state.botKeys.add(bot.key);
-              }
-              renderBotSelector();
+              const allOn = tierBots.every(bot => active.has(bot.key));
+              editBots(keys => {
+                for (const bot of tierBots) {
+                  if (allOn) keys.delete(bot.key);
+                  else keys.add(bot.key);
+                }
+              });
             },
           }, ['toggle all']),
         ]),
@@ -160,13 +185,11 @@ export async function newScanScreen({ navigate }) {
         group.append(el('label', { class: `bot-check${locked ? ' is-locked' : ''}` }, [
           el('input', {
             type: 'checkbox',
-            checked: state.botKeys.has(bot.key),
+            checked: active.has(bot.key),
             disabled: locked,
             title: locked ? 'The Chrome control is always fetched — cloaking detection depends on it' : null,
             onchange: event => {
-              if (event.target.checked) state.botKeys.add(bot.key);
-              else state.botKeys.delete(bot.key);
-              renderBotSelector();
+              editBots(keys => (event.target.checked ? keys.add(bot.key) : keys.delete(bot.key)));
             },
           }),
           el('span', { text: bot.name }),
@@ -260,7 +283,8 @@ export async function newScanScreen({ navigate }) {
         name: nameInput.value.trim() || null,
         urls: textarea.value,
         mode: state.mode,
-        botKeys: [...state.botKeys],
+        // null means "use this mode's default", which is what the server expects.
+        botKeys: state.botKeys ? [...state.botKeys] : null,
         ownershipAck: state.ownershipAck,
         config: {
           engine: {
