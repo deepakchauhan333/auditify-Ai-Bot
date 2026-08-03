@@ -27,13 +27,24 @@ export function resolveBotKeys({ mode, botKeys }) {
   const enabled = listBots({ enabled: true });
   const byKey = new Map(enabled.map(bot => [bot.key, bot]));
 
+  /**
+   * An explicit selection wins in every mode.
+   *
+   * Deep mode used to overrule it and probe all 38, and quick mode used to
+   * overrule it and probe only the core six — so the bot picker silently did
+   * nothing in two of the three modes. Selecting fifteen search bots and then
+   * getting a report full of GPTBot and ClaudeBot findings is the tool ignoring
+   * an instruction, not a nuance worth defending.
+   *
+   * Mode still decides the default when nothing was chosen.
+   */
   let selected;
-  if (mode === 'quick') {
-    selected = enabled.filter(bot => bot.isCore).map(bot => bot.key);
-  } else if (mode === 'deep' || !botKeys?.length) {
-    selected = enabled.map(bot => bot.key);
-  } else {
+  if (botKeys?.length) {
     selected = botKeys.filter(key => byKey.has(key));
+  } else if (mode === 'quick') {
+    selected = enabled.filter(bot => bot.isCore).map(bot => bot.key);
+  } else {
+    selected = enabled.map(bot => bot.key);
   }
 
   const set = new Set(selected);

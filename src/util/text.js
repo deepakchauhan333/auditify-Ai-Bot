@@ -54,13 +54,30 @@ export function stripChrome($) {
   return $;
 }
 
-/** `<main>` when the page declares one, otherwise the whole body. */
+/**
+ * The share of the page's text `<main>` must hold to be trusted as the content.
+ *
+ * Plenty of sites wrap only a hero or a single panel in `<main>` and leave the
+ * rest of the article in sibling sections. Scoping to it unconditionally then
+ * reports a fraction of the real word count — a 3,000-word page measured at 213
+ * — and every downstream check reads that as thin content.
+ */
+const MAIN_MIN_SHARE = 0.5;
+
+/** `<main>` when it genuinely holds the content, otherwise the whole body. */
 function contentScope($) {
+  const body = $('body').length ? $('body') : $.root();
+
   for (const selector of ['main', '[role="main"]']) {
     const node = $(selector).first();
-    if (node.length) return node;
+    if (!node.length) continue;
+
+    const bodyLength = normalizeWhitespace(body.text()).length;
+    if (!bodyLength) return node;
+    // Trust it only when most of the page's text is actually inside it.
+    return normalizeWhitespace(node.text()).length / bodyLength >= MAIN_MIN_SHARE ? node : body;
   }
-  return $('body').length ? $('body') : $.root();
+  return body;
 }
 
 export function loadHtml(html) {

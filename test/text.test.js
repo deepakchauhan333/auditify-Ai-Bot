@@ -31,8 +31,17 @@ describe('readableText', () => {
     expect(readableText(html)).toBe('visible');
   });
 
-  it('prefers main over the whole body', () => {
-    expect(readableText(page('<div>outside</div><main><p>inside</p></main>'))).toBe('inside');
+  it('prefers main when main holds the content', () => {
+    const body = `<div>nav</div><main><p>${'word '.repeat(60)}</p></main>`;
+    expect(readableText(page(body)).startsWith('word')).toBe(true);
+    expect(readableText(page(body))).not.toContain('nav');
+  });
+
+  it('falls back to the body when main holds only a fragment', () => {
+    // Plenty of sites wrap a hero in <main> and leave the article in siblings.
+    // Scoping to it regardless measured a 3,000-word page at 213.
+    const body = `<main><h1>Title</h1></main><section><p>${'word '.repeat(200)}</p></section>`;
+    expect(readableText(page(body)).split(/\s+/).length).toBeGreaterThan(150);
   });
 
   it('returns nothing for an empty client-rendered shell', () => {

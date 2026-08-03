@@ -90,6 +90,22 @@ export function parseUrl(input) {
   if (!url.hostname || !url.hostname.includes('.')) {
     if (url.hostname !== 'localhost') throw new InvalidUrlError(input, 'no scheme or host');
   }
+
+  /**
+   * A bare number is not a host.
+   *
+   * `new URL('https://0')` yields hostname `0.0.0.0`, and `https://12345` yields
+   * `0.0.48.57` — both contain dots, so the check above waves them through. A
+   * spreadsheet with an id column therefore produced thousands of crawl targets
+   * pointing at 0.0.0.0. Only reject when the scheme was added here; a caller
+   * who typed `http://0.0.0.0` meant it.
+   */
+  if (candidate !== trimmed) {
+    const authority = trimmed.split(/[/?#]/)[0];
+    if (!authority.includes('.') && authority !== 'localhost' && !authority.startsWith('[')) {
+      throw new InvalidUrlError(input, 'not a hostname');
+    }
+  }
   return url;
 }
 
@@ -174,16 +190,82 @@ export function robotsUrlFor(input) {
   return `${originOf(input)}/robots.txt`;
 }
 
+/** Delimiters a spreadsheet export actually uses. */
+const DELIMITERS = [',', ';', '\t', '|'];
+
+const CELL_QUOTES = /^["']+|["']+$/g;
+
+/** Looks like a web address rather than a name, an id or a date. */
+const LOOKS_LIKE_URL = /^(https?:\/\/|\/\/)|^[a-z0-9-]+(\.[a-z0-9-]+)+(\/|\?|$)/i;
+
 /**
- * Splits pasted/uploaded text into candidate URLs. Handles one-per-line and
- * single-column CSV with an optional header.
+ * Picks the delimiter that actually splits this file.
+ *
+ * Assuming a comma meant a semicolon-separated export — which is what Excel
+ * produces in most of Europe and much of Asia — parsed as one long cell and
+ * yielded zero URLs.
+ */
+function detectDelimiter(lines) {
+  let best = null;
+  let bestCount = 0;
+  for (const delimiter of DELIMITERS) {
+    const counts = lines.map(line => line.split(delimiter).length - 1);
+    const typical = counts.filter(count => count > 0).length;
+    if (typical > bestCount) {
+      bestCount = typical;
+      best = delimiter;
+    }
+  }
+  // Only treat it as delimited if most lines actually contain it.
+  return bestCount >= lines.length / 2 ? best : null;
+}
+
+/**
+ * Picks the column holding the URLs.
+ *
+ * Taking column one blindly is what turned a 4,000-row sheet into 20 URLs: the
+ * addresses were in a later column, column one held a repeated label, and
+ * deduplication collapsed the lot.
+ */
+function detectUrlColumn(rows) {
+  const width = Math.max(...rows.map(row => row.length));
+  let best = 0;
+  let bestHits = -1;
+
+  for (let column = 0; column < width; column++) {
+    const hits = rows.filter(row => LOOKS_LIKE_URL.test((row[column] ?? '').replace(CELL_QUOTES, '').trim())).length;
+    if (hits > bestHits) {
+      bestHits = hits;
+      best = column;
+    }
+  }
+  return best;
+}
+
+/**
+ * Splits pasted or uploaded text into candidate URLs.
+ *
+ * Handles one-per-line, and CSV or TSV from a spreadsheet with any common
+ * delimiter, a header row, quoted cells, and the URLs in any column.
  */
 export function parseUrlList(text) {
-  return String(text ?? '')
+  const lines = String(text ?? '')
     .split(/\r?\n/)
-    .map(line => line.split(',')[0].trim().replace(/^["']|["']$/g, ''))
-    .filter(line => line && !/^#/.test(line))
-    .filter(line => !/^url$/i.test(line));
+    .map(line => line.trim())
+    .filter(line => line && !line.startsWith('#'));
+  if (!lines.length) return [];
+
+  const delimiter = detectDelimiter(lines);
+  if (!delimiter) {
+    return lines.map(line => line.replace(CELL_QUOTES, '').trim()).filter(line => line && !/^url$/i.test(line));
+  }
+
+  const rows = lines.map(line => line.split(delimiter));
+  const column = detectUrlColumn(rows);
+
+  return rows
+    .map(row => (row[column] ?? '').replace(CELL_QUOTES, '').trim())
+    .filter(cell => cell && !/^url$/i.test(cell));
 }
 
 /** Deduplicates on the normalised form while reporting what the user actually typed. */

@@ -391,3 +391,39 @@ describe('errors and routing', () => {
     expect(response.text).toContain('Rillex Bot Vision');
   });
 });
+
+describe('bug fixes reported from real use', () => {
+  it('honours an explicit bot selection in every mode', async () => {
+    const search = ['googlebot-smartphone', 'bingbot-desktop', 'duckduckbot'];
+    for (const mode of ['quick', 'standard', 'deep']) {
+      const response = await request(app)
+        .post('/api/scans')
+        .send({ urls: ['https://botsel.test/'], mode, botKeys: search, ownershipAck: true })
+        .expect(201);
+      // Deep used to overrule the picker and probe all 38, so a report came back
+      // full of AI-crawler findings for someone who had deselected them.
+      expect(response.body.botKeys, mode).not.toContain('gptbot');
+      expect(response.body.botKeys.length, mode).toBeLessThan(10);
+    }
+  });
+
+  it('finds the URL column in a spreadsheet export', async () => {
+    // Taking column one blindly turned a 4,000-row sheet into 20 URLs.
+    const sheet = 'category,url\n' + Array.from({ length: 50 }, (_, i) => `cat-${i % 5},https://sheet.test/p${i}`).join('\n');
+    const response = await request(app).post('/api/discover/validate-urls').send({ urls: sheet }).expect(200);
+    expect(response.body.validCount).toBe(50);
+  });
+
+  it('reads a semicolon-separated export, which is what Excel makes in most locales', async () => {
+    const sheet = 'url;title\n' + Array.from({ length: 30 }, (_, i) => `https://semi.test/p${i};Page ${i}`).join('\n');
+    const response = await request(app).post('/api/discover/validate-urls').send({ urls: sheet }).expect(200);
+    expect(response.body.validCount).toBe(30);
+  });
+
+  it('refuses to treat an id column as a list of websites', async () => {
+    // `new URL('https://0')` yields hostname 0.0.0.0, so a sheet of ids became
+    // thousands of crawl targets pointing at nothing.
+    const response = await request(app).post('/api/discover/validate-urls').send({ urls: ['0', '1', '12345'] }).expect(200);
+    expect(response.body.validCount).toBe(0);
+  });
+});
