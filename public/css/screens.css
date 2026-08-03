@@ -304,3 +304,35 @@ tr:hover .folder-icon { color: var(--accent); }
   color: var(--fg-2); font: inherit;
 }
 .foot-signout:hover { color: var(--accent); }
+
+/* URL library */
+.library-layout { display: grid; grid-template-columns: 240px 1fr; gap: var(--sp-4); align-items: start; }
+.library-sites {
+  display: grid; gap: 2px; position: sticky; top: var(--sp-3);
+  max-height: 78vh; overflow-y: auto;
+  background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-2);
+}
+.library-site {
+  display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-2); border-radius: var(--r-sm); color: var(--fg-1);
+  font-size: 12px; text-decoration: none; min-width: 0;
+}
+.library-site:hover { background: var(--bg-3); color: var(--fg-0); }
+.library-site.is-active { background: var(--accent-bg); color: var(--fg-0); }
+.library-site-name { min-width: 0; }
+.library-site-count { color: var(--fg-2); font-size: 11px; flex-shrink: 0; }
+
+.library-body { min-width: 0; }
+.library-actions { flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.library-actions .input { min-width: 200px; }
+
+.library-folder-summary { cursor: pointer; color: var(--fg-1); font-size: 12px; padding: var(--sp-1) 0; }
+.library-folder-summary:hover { color: var(--accent); }
+.library-urls { display: grid; gap: 1px; font-size: 12px; max-height: 50vh; overflow-y: auto; padding-top: var(--sp-2); }
+.library-url { color: var(--fg-1); text-decoration: none; }
+.library-url:hover { color: var(--accent); text-decoration: underline; }
+
+@media (max-width: 900px) {
+  .library-layout { grid-template-columns: 1fr; }
+  .library-sites { position: static; max-height: 30vh; }
+}

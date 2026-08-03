@@ -12,11 +12,32 @@ export const discoverRouter = Router();
  * Live validation for the New Scan textarea. Must handle 1000 lines in under
  * 200ms, so it never touches the network.
  */
+/** How many examples of each kind travel back. The counts are what the UI shows. */
+const SAMPLE = 20;
+
+/**
+ * Live validation for the New Scan textarea, called on every debounced
+ * keystroke.
+ *
+ * Returns counts and a handful of samples rather than every URL. Echoing the
+ * whole list back cost a megabyte per keystroke at 10,000 URLs, for a screen
+ * that only ever displays "10,000 URLs · 3 invalid". The scan itself is created
+ * from the pasted text, so the browser never needs the normalised list at all.
+ */
 discoverRouter.post('/validate-urls', (req, res) => {
   const input = req.body?.urls;
   const list = Array.isArray(input) ? input : parseUrlList(input ?? '');
   if (list.length > 20000) throw badRequest('URL_LIMIT', 'at most 20,000 lines can be validated at once');
-  res.json(validateUrlList(list));
+
+  const result = validateUrlList(list);
+  res.json({
+    validCount: result.valid.length,
+    invalidCount: result.invalid.length,
+    duplicates: result.duplicates,
+    domains: result.domains,
+    valid: result.valid.slice(0, SAMPLE),
+    invalid: result.invalid.slice(0, SAMPLE),
+  });
 });
 
 discoverRouter.post(

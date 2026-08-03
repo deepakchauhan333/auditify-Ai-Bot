@@ -417,6 +417,37 @@ rather than inferred. `?limit=n`, default 500, hard max 2000.
 ] }
 ```
 
+### `GET /api/library`
+
+Every site any scan has touched, with distinct URL counts.
+
+```json
+{ "sites": [{ "domain": "rillex.com", "urls": 1001, "scans": 2, "lastCrawledAt": "…", "avgScore": 68.2 }],
+  "totals": { "urls": 1080, "sites": 5, "scans": 18 } }
+```
+
+### `GET /api/library/:domain`
+
+One site's URLs, deduplicated across scans and grouped by first path segment.
+`?limit=n` caps it (default 20,000, hard max 50,000) and sets `truncated`.
+
+```json
+{ "domain": "rillex.com", "urlCount": 1001, "truncated": false,
+  "plain": "https://rillex.com/
+https://rillex.com/ar/blog
+…",
+  "folders": [{ "name": "/games", "count": 322, "plain": "…", "urls": [{ "url": "…", "score": 71, "status": 200 }] }] }
+```
+
+`plain` is built server-side at every level because the screen's whole purpose is
+pasting it somewhere else, and joining a 20,000-item array in the browser is work
+done twice.
+
+### `GET /api/library/:domain/urls.txt`
+
+The same list as `text/plain`, one URL per line. `?download=1` adds a
+`Content-Disposition` header.
+
 ---
 
 ## 7. Live progress — Server-Sent Events

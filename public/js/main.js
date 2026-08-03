@@ -17,6 +17,7 @@ import { logsScreen } from './screens/logs.js';
 import { scansScreen, compareScreen } from './screens/scans.js';
 import { actionPlanScreen } from './screens/actionPlan.js';
 import { loginScreen } from './screens/login.js';
+import { libraryScreen } from './screens/library.js';
 import { structureScreen } from './screens/structure.js';
 
 const NAV = [
@@ -29,6 +30,7 @@ const NAV = [
   { label: 'Action plan', icon: '✓', href: scanId => (scanId ? `#/scans/${scanId}/plan` : '#/scans'), match: /^\/scans\/\d+\/plan$/ },
   { label: 'Problems', icon: '!', href: scanId => (scanId ? `#/scans/${scanId}/problems` : '#/scans'), match: /^\/scans\/\d+\/problems$/ },
   { label: 'Reports', icon: '↓', href: scanId => (scanId ? `#/scans/${scanId}/reports` : '#/scans'), match: /^\/scans\/\d+\/reports$/ },
+  { label: 'URL library', icon: '⛁', href: () => '#/library', match: /^\/library/ },
   { label: 'Log analyzer', icon: '◱', href: () => '#/logs', match: /^\/logs$/ },
   { label: 'Settings', icon: '⚙', href: () => '#/settings', match: /^\/settings$/ },
 ];
@@ -69,6 +71,8 @@ const router = createRouter({
     { path: '/scans/:id/problems', screen: problemsScreen },
     { path: '/scans/:id/reports', screen: reportsScreen },
     { path: '/compare', screen: compareScreen },
+    { path: '/library', screen: libraryScreen },
+    { path: '/library/:domain', screen: libraryScreen },
     { path: '/logs', screen: logsScreen },
     { path: '/settings', screen: settingsScreen },
   ],

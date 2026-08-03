@@ -176,6 +176,30 @@ your strongest pages by internal link score.
 
 ---
 
+## URL library
+
+Every URL the tool has ever crawled, across every scan, in one place — grouped by
+site and then by folder, deduplicated, as plain text.
+
+```
+rillex.com   1,001 URLs   27 folders
+  /games       322   [copy]
+  /zh           48   [copy]
+  /blog          7   [copy]
+```
+
+One URL per line, nothing to strip out. Copy a folder, copy a whole site, filter
+first, or take the list as a file:
+
+```
+/api/library/rillex.com/urls.txt
+```
+
+It exists because the question "give me those URLs" comes up constantly and the
+answer should not involve exporting a CSV and deleting six columns.
+
+---
+
 ## The action plan
 
 The dashboard's headline output is a prioritised fix list you can hand to a
@@ -412,7 +436,7 @@ in the UI.
 Implemented through `docs/WORK.md` phase 8.
 
 ```bash
-npm test     # 21 files, 575 tests, no network, no live external site
+npm test     # 22 files, 600 tests, no network, no live external site
 ```
 
 The suite covers robots.txt precedence, URL normalisation, scorer determinism,

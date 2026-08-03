@@ -96,9 +96,9 @@ describe('POST /api/discover/validate-urls', () => {
       .post('/api/discover/validate-urls')
       .send({ urls: ['example.com/a?utm_source=x', 'https://example.com/a', 'not a url'] })
       .expect(200);
-    expect(response.body.valid).toHaveLength(1);
+    expect(response.body.validCount).toBe(1);
     expect(response.body.duplicates).toBe(1);
-    expect(response.body.invalid).toHaveLength(1);
+    expect(response.body.invalidCount).toBe(1);
   });
 
   it('accepts raw pasted text', async () => {
@@ -106,11 +106,34 @@ describe('POST /api/discover/validate-urls', () => {
       .post('/api/discover/validate-urls')
       .send({ urls: 'https://a.com/1\nhttps://a.com/2' })
       .expect(200);
-    expect(response.body.valid).toHaveLength(2);
+    expect(response.body.validCount).toBe(2);
+  });
+
+  it('returns counts and samples, not every URL', async () => {
+    // The screen only ever displays a count. Echoing the whole list back cost a
+    // megabyte per keystroke at 10,000 URLs, and the browser discarded all of it.
+    const urls = Array.from({ length: 5000 }, (_, i) => `https://sample.test/page-${i}`);
+    const response = await request(app).post('/api/discover/validate-urls').send({ urls }).expect(200);
+
+    expect(response.body.validCount).toBe(5000);
+    expect(response.body.valid).toHaveLength(20);
+    expect(JSON.stringify(response.body).length).toBeLessThan(8000);
   });
 });
 
 describe('POST /api/scans', () => {
+  it('creates a scan straight from pasted text', async () => {
+    const response = await request(app)
+      .post('/api/scans')
+      .send({
+        urls: 'https://paste.test/a\nhttps://paste.test/b\n# a comment line',
+        mode: 'quick',
+        ownershipAck: true,
+      })
+      .expect(201);
+    expect(response.body.urlTotal).toBe(2);
+  });
+
   it('refuses without the ownership acknowledgement', async () => {
     const response = await request(app)
       .post('/api/scans')

@@ -1,4 +1,4 @@
-import { validateUrlList, registrableDomain } from '../util/url.js';
+import { parseUrlList, validateUrlList, registrableDomain } from '../util/url.js';
 import { listBots } from '../db/queries/bots.js';
 import { createScan, setUrlTotal, getScan } from '../db/queries/scans.js';
 import { insertUrls, countUrls, primaryDomain } from '../db/queries/urls.js';
@@ -69,7 +69,9 @@ export function prepareScan({
     throw new ScanSetupError('OWNERSHIP_ACK_REQUIRED', 'you must confirm you own this site or have permission to crawl it');
   }
 
-  const validation = validateUrlList(urls);
+  // Accepts the pasted text as well as an array, so the browser can hand over
+  // what the user typed instead of a 10,000-entry list it round-tripped first.
+  const validation = validateUrlList(typeof urls === 'string' ? parseUrlList(urls) : urls);
   if (!validation.valid.length) {
     throw new ScanSetupError('NO_VALID_URLS', 'no valid URLs were supplied', { invalid: validation.invalid.slice(0, 20) });
   }

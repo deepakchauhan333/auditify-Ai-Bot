@@ -254,7 +254,7 @@ wrong answer. Every fix carries a regression test unless noted.
 
 ## Test suite as built
 
-`npm test` — 21 files, 575 tests, no network access and no live external site.
+`npm test` — 22 files, 600 tests, no network access and no live external site.
 
 | File | Covers |
 |---|---|
@@ -275,6 +275,7 @@ wrong answer. Every fix carries a regression test unless noted.
 | `actionPlan.test.js` | every emitted code has complete copy; task ordering; score-gain maths; Markdown and CSV shape |
 | `siteGraph.test.js` | depth BFS and PageRank maths; inbound counts; orphan detection; site findings; spider mode discovers and crawls |
 | `siteStructure.test.js` | folder-vs-page classification, per-folder aggregation, drill-down totals matching the folder row, worst-first ordering, the structural reports, and the three endpoints |
+| `urlLibrary.test.js` | folder derivation; deduplication across scans; folder ordering; plain-text output with nothing to strip; truncation reported rather than hidden; the four endpoints |
 | `auth.test.js` | scrypt hashing; session lifecycle; CSRF enforcement; lockout counting across the SQLite/JS date boundary; identical answers for a wrong password and an unknown user; the non-loopback startup interlock |
 | `telegram.test.js` | the API client against a stubbed fetch; token redaction inside URLs; HTML escaping; the chat allowlist; summary and document formatting; token never leaving through any endpoint; config isolation |
 | `checks.test.js` | every advisory family; complete copy for all 139 codes; the failed-fetch gate; signal extraction against real HTML; Flesch and MinHash maths |

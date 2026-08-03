@@ -21,7 +21,7 @@ export async function newScanScreen({ navigate }) {
   const state = {
     tab: 'paste',
     mode: 'standard',
-    urls: [],
+    urlCount: 0,
     validation: null,
     botKeys: null,
     ownershipAck: false,
@@ -62,12 +62,12 @@ export async function newScanScreen({ navigate }) {
     validitySummary.replaceChildren();
     if (!result) return;
 
-    const parts = [`${fmt.int(result.valid.length)} URLs`];
+    const parts = [`${fmt.int(result.validCount)} URLs`];
     if (result.duplicates) parts.push(`${result.duplicates} duplicates removed`);
-    if (result.invalid.length) parts.push(`${result.invalid.length} invalid`);
+    if (result.invalidCount) parts.push(`${fmt.int(result.invalidCount)} invalid`);
     validitySummary.append(el('span', { text: parts.join(' · ') }));
 
-    if (result.invalid.length) {
+    if (result.invalidCount) {
       validitySummary.append(el('button', {
         class: 'chip-link',
         type: 'button',
@@ -77,7 +77,7 @@ export async function newScanScreen({ navigate }) {
     if (result.domains.length > 1) {
       validitySummary.append(el('span', { class: 'dim', text: ` · ${result.domains.length} domains` }));
     }
-    if (!nameInput.value && result.valid.length) nameInput.value = `${result.domains[0]} ${new Date().toISOString().slice(0, 10)}`;
+    if (!nameInput.value && result.validCount) nameInput.value = `${result.domains[0]} ${new Date().toISOString().slice(0, 10)}`;
     renderModes();
     refreshSubmit();
   }
@@ -85,7 +85,7 @@ export async function newScanScreen({ navigate }) {
   const validate = debounce(async () => {
     const raw = textarea.value;
     if (!raw.trim()) {
-      state.urls = [];
+      state.urlCount = 0;
       state.validation = null;
       validitySummary.replaceChildren();
       refreshSubmit();
@@ -93,7 +93,10 @@ export async function newScanScreen({ navigate }) {
     }
     try {
       state.validation = await api.validateUrls(raw);
-      state.urls = state.validation.valid.map(entry => entry.normalized);
+      // The pasted text is what gets submitted; the server parses and normalises
+      // it again at creation. Keeping a copy of every normalised URL here was a
+      // megabyte of state for a screen that shows a count.
+      state.urlCount = state.validation.validCount;
       refreshValidity();
     } catch (err) {
       notifyError(err, 'URL validation failed');
@@ -104,7 +107,7 @@ export async function newScanScreen({ navigate }) {
 
   function renderModes() {
     modeGrid.replaceChildren();
-    const count = state.urls.length;
+    const count = state.urlCount;
     for (const mode of MODES) {
       const botCount = mode.id === 'quick' ? bots.filter(bot => bot.isCore).length : bots.length;
       const card = el('label', { class: `mode-card${state.mode === mode.id ? ' is-active' : ''}` }, [
@@ -175,7 +178,7 @@ export async function newScanScreen({ navigate }) {
   }
 
   function refreshSubmit() {
-    submit.disabled = state.busy || !state.urls.length || !state.ownershipAck;
+    submit.disabled = state.busy || !state.urlCount || !state.ownershipAck;
   }
 
   function buildTab() {
@@ -255,7 +258,7 @@ export async function newScanScreen({ navigate }) {
     try {
       const scan = await api.createScan({
         name: nameInput.value.trim() || null,
-        urls: state.urls,
+        urls: textarea.value,
         mode: state.mode,
         botKeys: [...state.botKeys],
         ownershipAck: state.ownershipAck,

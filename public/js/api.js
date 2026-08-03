@@ -115,6 +115,9 @@ export const api = {
   weights: () => call('GET', '/api/settings/weights'),
   saveWeights: weights => call('PUT', '/api/settings/weights', weights),
 
+  library: () => call('GET', '/api/library'),
+  libraryUrls: (domain, limit) => call('GET', `/api/library/${encodeURIComponent(domain)}${query({ limit })}`),
+
   telegram: () => call('GET', '/api/integrations/telegram'),
   saveTelegram: patch => call('PUT', '/api/integrations/telegram', patch),
   testTelegram: chatId => call('POST', '/api/integrations/telegram/test', { chatId }),
