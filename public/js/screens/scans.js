@@ -1,17 +1,26 @@
-import { el, fmt, createDisposer } from '../util.js';
+import { el, fmt, debounce, createDisposer } from '../util.js';
 import { api } from '../api.js';
-import { createTable } from '../components/table.js';
 import { scoreChip, emptyState } from '../components/ui.js';
+import { gradeOf, GRADE_COLORS } from '../tokens.js';
 import { notify, notifyError } from '../components/toast.js';
 
-/** Scan history list, with delete and a two-row compare selection. */
+/**
+ * Scan history as day-grouped cards.
+ *
+ * A flat table sorted by a relative "3h ago" column is unusable at ten scans a
+ * day: every row reads the same and the only way back to this morning's run is
+ * to remember its id. Grouping by the calendar day, then leading each card with
+ * the clock time and the domain, makes a scan findable by when it was run and
+ * what it was run against.
+ */
 export async function scansScreen({ navigate }) {
   const disposer = createDisposer();
   let scans = [];
+  const selection = new Set();
 
   async function load() {
     try {
-      scans = (await api.scans({ limit: 100 })).items;
+      scans = (await api.scans({ limit: 200 })).items;
     } catch (err) {
       notifyError(err, 'Could not load scans');
       scans = [];
@@ -20,84 +29,153 @@ export async function scansScreen({ navigate }) {
   await load();
 
   const compareBtn = el('button', { class: 'btn', disabled: true }, ['Compare two scans']);
-  let selection = [];
+  const searchInput = el('input', { class: 'input', type: 'search', placeholder: 'Find by name, domain or #id…' });
+  const list = el('div', { class: 'stack' });
+  const countLabel = el('span', { class: 'dim mono' });
 
-  const table = createTable({
-    caption: 'Scan history',
-    selectable: true,
-    rowKey: row => row.id,
-    onSelectionChange: keys => {
-      selection = keys;
-      compareBtn.disabled = keys.length !== 2;
-    },
-    onRowClick: row => navigate(row.status === 'running' ? `/scans/${row.id}/progress` : `/scans/${row.id}`),
-    columns: [
-      { key: 'id', label: '#', width: '60px', align: 'right', render: row => row.id },
-      { key: 'name', label: 'Name', render: row => row.name },
-      {
-        key: 'status',
-        label: 'Status',
-        width: '110px',
-        render: row => el('span', { class: `status-pill status-pill--${row.status}`, text: row.status }),
+  function matches(scan, term) {
+    if (!term) return true;
+    const haystack = `${scan.name} ${scan.targetDomain ?? ''} #${scan.id}`.toLowerCase();
+    return haystack.includes(term.toLowerCase());
+  }
+
+  async function remove(scan) {
+    if (!confirm(`Delete "${scan.name}" and all of its results?`)) return;
+    try {
+      await api.deleteScan(scan.id);
+      notify.ok(`Scan #${scan.id} deleted`);
+      selection.delete(scan.id);
+      await load();
+      render();
+    } catch (err) {
+      notifyError(err);
+    }
+  }
+
+  function toggleCompare(scan, checked) {
+    if (checked) selection.add(scan.id);
+    else selection.delete(scan.id);
+    compareBtn.disabled = selection.size !== 2;
+  }
+
+  function card(scan) {
+    const finished = scan.status === 'completed';
+    const tone = finished && scan.avgScore !== null ? GRADE_COLORS[gradeOf(Math.round(scan.avgScore))] : null;
+
+    const checkbox = el('input', {
+      type: 'checkbox',
+      class: 'scan-card-check',
+      checked: selection.has(scan.id),
+      'aria-label': `Select scan ${scan.id} to compare`,
+      onclick: event => event.stopPropagation(),
+      onchange: event => toggleCompare(scan, event.target.checked),
+    });
+
+    const open = () => navigate(scan.status === 'running' ? `/scans/${scan.id}/progress` : `/scans/${scan.id}`);
+
+    return el('article', {
+      class: `scan-card scan-card--${scan.status}`,
+      style: tone ? `--scan-tone:${tone}` : null,
+      tabindex: '0',
+      role: 'link',
+      onclick: open,
+      onkeydown: event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          open();
+        }
       },
-      { key: 'mode', label: 'Mode', width: '90px', render: row => row.mode },
-      {
-        key: 'progress',
-        label: 'URLs',
-        width: '120px',
-        align: 'right',
-        render: row => `${fmt.int(row.urlDone)} / ${fmt.int(row.urlTotal)}`,
-      },
-      {
-        key: 'avgScore',
-        label: 'Avg',
-        width: '70px',
-        render: row => (row.avgScore === null ? el('span', { class: 'dim' }, ['—']) : scoreChip(Math.round(row.avgScore), false)),
-      },
-      { key: 'createdAt', label: 'Created', width: '140px', render: row => fmt.relative(row.createdAt) },
-      {
-        key: 'actions',
-        label: '',
-        width: '90px',
-        render: row => el('button', {
+    }, [
+      el('time', { class: 'scan-card-time num', datetime: scan.createdAt, text: fmt.time(scan.createdAt) }),
+
+      el('div', { class: 'scan-card-main' }, [
+        el('div', { class: 'scan-card-title' }, [
+          el('span', { class: 'scan-card-name', text: scan.name }),
+          el('span', { class: `status-pill status-pill--${scan.status}`, text: scan.status }),
+        ]),
+        el('div', { class: 'scan-card-meta mono dim' }, [
+          el('span', { class: 'scan-card-domain', text: scan.targetDomain ?? 'mixed domains' }),
+          el('span', { text: `${fmt.int(scan.urlDone)} / ${fmt.int(scan.urlTotal)} URLs` }),
+          el('span', { text: scan.mode }),
+          el('span', { text: `#${scan.id}` }),
+        ]),
+      ]),
+
+      el('div', { class: 'scan-card-score' }, [
+        scan.avgScore === null
+          ? el('span', { class: 'dim mono micro', text: 'no score' })
+          : scoreChip(Math.round(scan.avgScore), false, { size: 36 }),
+      ]),
+
+      el('div', { class: 'scan-card-actions' }, [
+        checkbox,
+        el('button', {
           class: 'btn btn--ghost btn--sm',
-          disabled: row.status === 'running',
-          onclick: async event => {
+          disabled: scan.status === 'running',
+          onclick: event => {
             event.stopPropagation();
-            if (!confirm(`Delete "${row.name}" and all of its results?`)) return;
-            try {
-              await api.deleteScan(row.id);
-              notify.ok(`Scan #${row.id} deleted`);
-              await load();
-              table.update(scans);
-            } catch (err) {
-              notifyError(err);
-            }
+            remove(scan);
           },
         }, ['Delete']),
-      },
-    ],
-    rows: scans,
-    emptyMessage: 'No scans yet.',
-    emptyAction: el('a', { class: 'btn btn--primary', href: '#/new' }, ['New scan']),
-  });
-  disposer.add(() => table.destroy());
+      ]),
+    ]);
+  }
 
+  function render() {
+    const term = searchInput.value.trim();
+    const visible = scans.filter(scan => matches(scan, term));
+    list.replaceChildren();
+    countLabel.textContent = term
+      ? `${fmt.int(visible.length)} of ${fmt.int(scans.length)} scans`
+      : `${fmt.int(scans.length)} scans`;
+
+    if (!visible.length) {
+      list.append(emptyState(
+        term ? `Nothing matches "${term}".` : 'No scans yet.',
+        term ? null : el('a', { class: 'btn btn--primary', href: '#/new' }, ['New scan']),
+      ));
+      return;
+    }
+
+    let currentDay = null;
+    let group = null;
+    for (const scan of visible) {
+      const day = fmt.dayKey(scan.createdAt);
+      if (day !== currentDay) {
+        currentDay = day;
+        const ofDay = visible.filter(other => fmt.dayKey(other.createdAt) === day);
+        group = el('div', { class: 'scan-day' });
+        list.append(
+          el('div', { class: 'scan-day-head' }, [
+            el('h2', { class: 'section-h', text: fmt.dayLabel(scan.createdAt) }),
+            el('span', { class: 'dim mono micro', text: `${ofDay.length} scan${ofDay.length === 1 ? '' : 's'}` }),
+          ]),
+          group,
+        );
+      }
+      group.append(card(scan));
+    }
+  }
+
+  disposer.listen(searchInput, 'input', debounce(render, 150));
   disposer.listen(compareBtn, 'click', () => {
-    navigate(`/compare?a=${selection[0]}&b=${selection[1]}`);
+    const [a, b] = [...selection];
+    navigate(`/compare?a=${a}&b=${b}`);
   });
 
   const root = el('div', { class: 'screen stack' }, [
     el('div', { class: 'screen-head' }, [
       el('div', {}, [
         el('h1', { class: 'page-title', text: 'Scans' }),
-        el('p', { class: 'dim micro', text: 'Ctrl-click or shift-click two rows to compare them.' }),
+        countLabel,
       ]),
       el('div', { class: 'row' }, [compareBtn, el('a', { class: 'btn btn--primary', href: '#/new' }, ['New scan'])]),
     ]),
-    table.el,
+    el('div', { class: 'filter-bar' }, [searchInput]),
+    list,
   ]);
 
+  render();
   return { el: root, destroy: () => disposer.dispose(), title: 'Scans' };
 }
 

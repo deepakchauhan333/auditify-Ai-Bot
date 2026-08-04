@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { urlCsvRows, botCsvRows, csvRow } from '../../report/csv.js';
+import { urlCsvRows, botCsvRows, issueCsvRows, csvRow } from '../../report/csv.js';
 import { buildJsonReport, ndjsonReport } from '../../report/json.js';
 import { buildHtmlReport } from '../../report/html.js';
 import { buildPdfReport } from '../../report/pdf.js';
@@ -58,6 +58,29 @@ exportRouter.get(
     await streamGenerator(res, botCsvRows(scan.id), {
       contentType: 'text/csv; charset=utf-8',
       download: filename(scan, 'bots.csv'),
+    });
+  }),
+);
+
+/**
+ * One row per finding — the line-by-line list, not the per-code summary.
+ *
+ * It honours the same filters as `GET /issues`, so downloading from a filtered
+ * screen hands over the list that was on screen rather than the whole scan.
+ */
+exportRouter.get(
+  '/:id/export.issues.csv',
+  asyncRoute(async (req, res) => {
+    const scan = scanOr404(req);
+    const filters = {
+      severity: req.query.severity ?? null,
+      code: req.query.code ?? null,
+      category: req.query.category ?? null,
+      search: req.query.search ?? null,
+    };
+    await streamGenerator(res, issueCsvRows(scan.id, filters), {
+      contentType: 'text/csv; charset=utf-8',
+      download: filename(scan, filters.severity ? `${filters.severity}.issues.csv` : 'issues.csv'),
     });
   }),
 );

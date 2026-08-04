@@ -375,3 +375,74 @@ tr:hover .folder-icon { color: var(--accent); }
   background: var(--accent-bg); border-radius: var(--r-sm); font-size: 13px; color: var(--fg-0);
 }
 .log-client-label { font: 600 10px var(--font-ui); text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+
+/* Scan history — day-grouped cards (S2) */
+.scan-day-head {
+  display: flex; align-items: baseline; gap: var(--sp-3);
+  padding-top: var(--sp-3); border-bottom: 1px solid var(--line-faint); padding-bottom: var(--sp-2);
+}
+.scan-day { display: grid; gap: var(--sp-2); padding-top: var(--sp-3); }
+
+.scan-card {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) auto auto;
+  align-items: center; gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--scan-tone, var(--line-strong));
+  border-radius: var(--r-md);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.scan-card:hover { background: var(--bg-2); border-color: var(--line-strong); border-left-color: var(--scan-tone, var(--accent)); }
+.scan-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.scan-card--running { border-left-color: var(--accent); }
+.scan-card--failed,
+.scan-card--cancelled { border-left-color: var(--bad); }
+
+.scan-card-time { font: 500 15px var(--font-mono); color: var(--fg-0); }
+.scan-card-main { display: grid; gap: 2px; min-width: 0; }
+.scan-card-title { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.scan-card-name {
+  font: 600 14px var(--font-ui); color: var(--fg-0);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.scan-card-meta { display: flex; flex-wrap: wrap; gap: var(--sp-3); font-size: 11px; }
+.scan-card-domain { color: var(--fg-1); }
+.scan-card-score { display: flex; justify-content: flex-end; min-width: 44px; }
+.scan-card-actions { display: flex; align-items: center; gap: var(--sp-3); }
+.scan-card-check { cursor: pointer; accent-color: var(--accent); }
+
+@media (max-width: 760px) {
+  .scan-card { grid-template-columns: 52px minmax(0, 1fr) auto; }
+  .scan-card-actions { grid-column: 1 / -1; justify-content: flex-end; }
+}
+
+/* All issues — one line per finding (S7b) */
+.issue-tally { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.issue-tally-chip {
+  display: flex; align-items: baseline; gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-1); border: 1px solid var(--line);
+  border-left: 3px solid var(--line-strong);
+  border-radius: var(--r-md); cursor: pointer;
+  font: 400 12px var(--font-ui); color: var(--fg-1);
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.issue-tally-chip:hover { background: var(--bg-2); }
+.issue-tally-chip.is-active { background: var(--bg-3); color: var(--fg-0); border-color: var(--line-strong); }
+.issue-tally-chip strong { font: 600 17px var(--font-mono); color: var(--fg-0); }
+.issue-tally-chip--critical { border-left-color: var(--crit); }
+.issue-tally-chip--high     { border-left-color: var(--bad); }
+.issue-tally-chip--medium   { border-left-color: var(--warn); }
+.issue-tally-chip--low      { border-left-color: var(--fg-3); }
+
+.sev-tag {
+  font: 600 10px var(--font-ui); text-transform: uppercase; letter-spacing: 0.07em;
+  padding: 2px 6px; border-radius: var(--r-sm); white-space: nowrap;
+}
+.sev-tag--critical { background: var(--crit-bg); color: var(--crit); }
+.sev-tag--high     { background: var(--bad-bg);  color: var(--bad); }
+.sev-tag--medium   { background: var(--warn-bg); color: var(--warn); }
+.sev-tag--low      { background: var(--bg-3);    color: var(--fg-1); }

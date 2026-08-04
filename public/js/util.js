@@ -47,6 +47,24 @@ export function clear(node) {
 
 const NUMBER = new Intl.NumberFormat('en-US');
 
+/**
+ * SQLite writes `datetime('now')` as `YYYY-MM-DD HH:MM:SS` in UTC with no zone
+ * marker, and browsers parse that shape as *local* time. Every `created_at`
+ * therefore read as the timezone offset older than it really was — five and a
+ * half hours in the timezone this is used from, which is enough to file a scan
+ * under the previous day. `started_at` and `finished_at` are written by JS as
+ * proper ISO strings and are left alone.
+ */
+export function parseTime(value) {
+  if (!value) return null;
+  const text = String(value);
+  const utc = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(text) ? `${text.replace(' ', 'T')}Z` : text;
+  const ms = Date.parse(utc);
+  return Number.isFinite(ms) ? new Date(ms) : null;
+}
+
+const pad = value => String(value).padStart(2, '0');
+
 export const fmt = {
   int: value => (value === null || value === undefined ? '—' : NUMBER.format(Math.round(value))),
   num: (value, digits = 1) => (value === null || value === undefined ? '—' : Number(value).toFixed(digits)),
@@ -74,15 +92,33 @@ export const fmt = {
     }
     return `${size.toFixed(index ? 1 : 0)} ${units[index]}`;
   },
-  date: value => {
-    if (!value) return '—';
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
+  date: value => parseTime(value)?.toLocaleString() ?? '—',
+  /** Clock time only — the day is already the group heading above the row. */
+  time: value => {
+    const date = parseTime(value);
+    return date ? `${pad(date.getHours())}:${pad(date.getMinutes())}` : '—';
+  },
+  /** Local calendar day, so scans group the way the person running them saw them. */
+  dayKey: value => {
+    const date = parseTime(value);
+    return date ? `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` : 'unknown';
+  },
+  dayLabel: value => {
+    const date = parseTime(value);
+    if (!date) return 'Unknown date';
+    const today = new Date();
+    const daysApart = Math.round((startOfDay(today) - startOfDay(date)) / 86400000);
+    if (daysApart === 0) return 'Today';
+    if (daysApart === 1) return 'Yesterday';
+    return date.toLocaleDateString(undefined, {
+      weekday: 'short', day: 'numeric', month: 'short',
+      year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric',
+    });
   },
   relative: value => {
-    if (!value) return '—';
-    const delta = Date.now() - Date.parse(value);
-    if (!Number.isFinite(delta)) return '—';
+    const date = parseTime(value);
+    if (!date) return '—';
+    const delta = Date.now() - date.getTime();
     const minutes = Math.round(delta / 60000);
     if (minutes < 1) return 'just now';
     if (minutes < 60) return `${minutes}m ago`;
@@ -99,6 +135,10 @@ export const fmt = {
     }
   },
 };
+
+function startOfDay(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
 
 export function debounce(fn, wait = 150) {
   let timer = null;

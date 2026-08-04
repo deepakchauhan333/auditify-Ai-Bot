@@ -135,6 +135,91 @@ export function botMatrix(scanId) {
     });
 }
 
+const SEVERITY_RANK = `CASE p.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END`;
+
+const ISSUE_SORT = {
+  severity: SEVERITY_RANK,
+  url: 'u.url',
+  code: 'p.code',
+  score: 'r.score',
+};
+
+const ISSUE_WHERE = `
+  WHERE p.scan_id = @scanId
+    AND (@severity IS NULL OR p.severity = @severity)
+    AND (@code     IS NULL OR p.code = @code)
+    AND (@category IS NULL OR p.category = @category)
+    AND (@search   IS NULL OR u.url LIKE '%' || @search || '%')`;
+
+/**
+ * One row per finding rather than one row per problem code.
+ *
+ * The Problems screen aggregates — 40 cards with five sample URLs each — which
+ * answers "what is wrong with this site" but not "give me the list to hand to a
+ * developer". A 900-URL scan has thousands of findings and every one of them
+ * needs its own line to be filtered, exported and ticked off.
+ */
+export function listIssues({
+  scanId, limit = 500, offset = 0, sort = 'severity', dir = 'asc',
+  severity = null, code = null, category = null, search = null,
+} = {}) {
+  const column = ISSUE_SORT[sort] ?? ISSUE_SORT.severity;
+  const direction = String(dir).toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+  const params = { scanId, severity, code, category, search, limit, offset };
+
+  const items = getDb()
+    .prepare(
+      `SELECT p.id, p.code, p.severity, p.category, p.points_lost, p.evidence_json,
+              p.affected_bots_json, p.verify_verdict,
+              u.id AS url_id, u.url, r.score, r.grade, r.blocked, r.http_status
+       FROM problems p
+       JOIN urls u ON u.id = p.url_id
+       LEFT JOIN url_results r ON r.url_id = u.id
+       ${ISSUE_WHERE}
+       ORDER BY ${column} ${direction}, ${SEVERITY_RANK} ASC, u.url ASC, p.code ASC
+       LIMIT @limit OFFSET @offset`,
+    )
+    .all(params);
+
+  const total = getDb()
+    .prepare(`SELECT COUNT(*) AS n FROM problems p JOIN urls u ON u.id = p.url_id ${ISSUE_WHERE}`)
+    .get({ ...params, limit: 0, offset: 0 }).n;
+
+  return { items, total };
+}
+
+/**
+ * Streaming twin of `listIssues`, for exports that must not build the list in
+ * memory. It takes the same filters: a download that ignores the filters on
+ * screen hands over a different list from the one that was reviewed.
+ */
+export function iterateIssues(scanId, { severity = null, code = null, category = null, search = null } = {}) {
+  return getDb()
+    .prepare(
+      `SELECT p.code, p.severity, p.category, p.points_lost, p.evidence_json, p.verify_verdict,
+              u.url, r.score, r.grade, r.blocked, r.http_status
+       FROM problems p
+       JOIN urls u ON u.id = p.url_id
+       LEFT JOIN url_results r ON r.url_id = u.id
+       ${ISSUE_WHERE}
+       ORDER BY ${SEVERITY_RANK} ASC, u.url ASC, p.code ASC`,
+    )
+    .iterate({ scanId, severity, code, category, search });
+}
+
+/** Counts per severity for the whole scan, so the header is not a page count. */
+export function issueTotals(scanId) {
+  const rows = getDb()
+    .prepare('SELECT severity, COUNT(*) AS n FROM problems WHERE scan_id = ? GROUP BY severity')
+    .all(scanId);
+  const totals = { critical: 0, high: 0, medium: 0, low: 0, all: 0 };
+  for (const row of rows) {
+    totals[row.severity] = row.n;
+    totals.all += row.n;
+  }
+  return totals;
+}
+
 export function topProblems(scanId) {
   return getDb()
     .prepare(

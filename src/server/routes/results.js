@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { readFile } from 'node:fs/promises';
 import { diffWords } from 'diff';
-import { scanSummary, urlDetail, problemsReport } from '../../report/payloads.js';
+import { scanSummary, urlDetail, problemsReport, issuesReport } from '../../report/payloads.js';
 import { buildActionPlan, actionPlanMarkdown } from '../../report/actionPlan.js';
 import { buildStructure, buildStructureReports } from '../../report/siteStructure.js';
 import { brokenInternalLinks } from '../../db/queries/links.js';
@@ -148,6 +148,32 @@ resultsRouter.get('/matrix', (req, res) => {
 
 resultsRouter.get('/problems', (req, res) => {
   res.json({ items: problemsReport(scanId(req)) });
+});
+
+const SEVERITIES = new Set(['critical', 'high', 'medium', 'low']);
+const ISSUE_SORTS = new Set(['severity', 'url', 'code', 'score']);
+
+/** Every finding, one per row. `/problems` is the same data grouped by code. */
+resultsRouter.get('/issues', (req, res) => {
+  const id = scanId(req);
+  const pagination = parsePagination(req.query, { defaultLimit: 500, maxLimit: 2000 });
+
+  const sort = req.query.sort ?? 'severity';
+  if (!ISSUE_SORTS.has(sort)) throw badRequest('INVALID_SORT', `sort must be one of ${[...ISSUE_SORTS].join(', ')}`);
+  const severity = req.query.severity ?? null;
+  if (severity && !SEVERITIES.has(severity)) throw badRequest('INVALID_SEVERITY', `severity must be one of ${[...SEVERITIES].join(', ')}`);
+
+  const report = issuesReport(id, {
+    limit: pagination.limit,
+    offset: pagination.offset,
+    sort,
+    dir: req.query.dir ?? 'asc',
+    severity,
+    code: req.query.code ?? null,
+    category: req.query.category ?? null,
+    search: req.query.search ?? null,
+  });
+  res.json({ ...paginated(report.items, report.total, pagination), totals: report.totals });
 });
 
 /** The prioritised fix list a team works from. */

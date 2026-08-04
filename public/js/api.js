@@ -95,6 +95,7 @@ export const api = {
   urlDiff: (id, urlId) => call('GET', `/api/scans/${id}/urls/${urlId}/diff`),
   matrix: (id, params) => call('GET', `/api/scans/${id}/matrix${query(params)}`),
   problems: id => call('GET', `/api/scans/${id}/problems`),
+  issues: (id, params) => call('GET', `/api/scans/${id}/issues${query(params)}`),
   actionPlan: id => call('GET', `/api/scans/${id}/action-plan`),
   structure: (id, path) => call('GET', `/api/scans/${id}/structure${query({ path })}`),
   structureReports: id => call('GET', `/api/scans/${id}/structure-reports`),

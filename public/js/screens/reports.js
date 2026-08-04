@@ -11,6 +11,11 @@ const EXPORTS = [
     bytesPerUrl: 700, base: 220000,
   },
   {
+    kind: 'issues.csv', label: 'Every issue (CSV)', badge: 'One row per finding',
+    detail: 'Severity, URL, what we found and the numbered fix — the list you hand over',
+    bytesPerUrl: 900, base: 2000,
+  },
+  {
     kind: 'tasks.csv', label: 'Action plan (CSV)', badge: 'For your devs',
     detail: 'One row per task: what, why, numbered fix, affected URLs, search link',
     bytesPerUrl: 0, base: 24000,

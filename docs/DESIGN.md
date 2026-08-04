@@ -162,8 +162,9 @@ Logo block 52px tall. Nav items 36px, 13px text, 8px icon gap.
 Active item: `--accent-bg` background, 2px `--accent` left border, `--fg-0` text.
 Hover: `--bg-2`. Bottom section pinned: scan count, DB size, version.
 
-Nav order: Dashboard · New scan · Scans · URL explorer · Bot matrix · Problems ·
-Reports · Log analyzer · Settings.
+Nav order: Dashboard · New scan · Scans · URL explorer · Bot matrix ·
+Site structure · Action plan · All issues · Problems · Reports · URL library ·
+Log analyzer · Settings.
 
 **Topbar** — `--bg-1`, `border-bottom: 1px solid --line`.
 Left: breadcrumb + scan selector dropdown. Right: live scan indicator (pulsing
@@ -479,11 +480,45 @@ Grouped by code, sorted by severity then count. Each card: badge, title, count,
 affected-URL count, the `why` and `fix` copy, and a sample of 5 URLs with a
 "view all" link into the explorer pre-filtered.
 
+### S7b — All issues
+
+The same findings ungrouped: one line per `url × problem`, virtualised. S7
+answers "what is wrong with this site"; this answers "what do I hand over", which
+is the list that gets filtered, exported and worked down. A 900-URL scan produces
+roughly 12,000 lines, and forty cards with five sample URLs each cannot stand in
+for it.
+
+Row: severity tag, code badge, problem title, URL, the evidence flattened to one
+line, and the page's own score. Clicking a row opens the URL report dialog.
+
+Above the table, one chip per severity with the scan-wide count — clicking one
+filters to it. Then a URL search and a problem dropdown.
+
+"Download CSV" and "Copy this list" both follow the active filters, and the
+button relabels to "Download these 92" when one is set. A download that ignored
+the filters would hand over a different list from the one on screen.
+
+### S2b — Scan history
+
+Day-grouped cards, not a flat table. At ten scans a day a table sorted on a
+relative "3h ago" column is unusable — every row reads the same and the only way
+back to this morning's run is to remember its id.
+
+Group heading per calendar day (Today · Yesterday · `Sat, 2 Aug`) with a count.
+Each card leads with the clock time, then the scan name, status pill, target
+domain, URL progress, mode and id, then the average score chip. The left border
+carries the grade colour; running is `--accent`, cancelled and failed `--bad`.
+
+Timestamps are parsed as UTC before formatting. SQLite writes `datetime('now')`
+as a bare `YYYY-MM-DD HH:MM:SS`, which browsers read as *local* time — a scan run
+at 04:00 would otherwise be filed under the previous day.
+
 ### S8 — Reports
 
-Export buttons (CSV · bots CSV · JSON · standalone HTML) with size estimates.
-Scan history table below with a two-row select → "Compare" → the comparison view
-(delta metrics, improved/regressed lists, problem deltas).
+Export buttons (PDF · issues CSV · action plan CSV and Markdown · standalone
+HTML · URLs CSV · bots CSV · JSON) with size estimates. Comparison is reached
+from S2b: tick two cards → "Compare two scans" → the comparison view (delta
+metrics, improved/regressed lists, problem deltas).
 
 ### S9 — Log analyzer
 

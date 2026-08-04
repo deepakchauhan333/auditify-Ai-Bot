@@ -5,6 +5,7 @@ import {
 } from '../db/queries/results.js';
 import {
   botMatrix, topProblems, scoreDistribution, scanStats, worstUrls, problemSampleUrls,
+  listIssues, issueTotals,
 } from '../db/queries/analytics.js';
 import { PROBLEM_DEFS, ADVISORY_CODE_SET } from '../scoring/problemDetector.js';
 import { psiForUrl } from '../apis/psi.js';
@@ -18,6 +19,43 @@ const json = (value, fallback) => {
     return fallback;
   }
 };
+
+/** The written copy for a problem code, identical wherever a finding is shown. */
+export function problemCopy(code) {
+  const definition = PROBLEM_DEFS[code] ?? {};
+  return {
+    title: definition.title ?? code,
+    why: definition.why ?? '',
+    cause: definition.cause ?? null,
+    fix: definition.fix ?? '',
+    how: definition.how ?? [],
+    verify: definition.verify ?? null,
+    impact: definition.impact ?? null,
+    effort: definition.effort ?? null,
+    searchUrl: definition.searchQuery
+      ? `https://www.google.com/search?q=${encodeURIComponent(definition.searchQuery)}`
+      : null,
+  };
+}
+
+/**
+ * The evidence blob as one readable line.
+ *
+ * A finding without its measurement is an assertion — "thin content" means
+ * nothing next to "words: 84". A pretty-printed JSON block is unreadable in a
+ * spreadsheet cell or a list row, so nested values collapse to their JSON and
+ * long ones are cut.
+ */
+export function evidenceLine(evidence, { max = 160 } = {}) {
+  const entries = Object.entries(evidence ?? {}).filter(([, value]) => value !== null && value !== undefined && value !== '');
+  if (!entries.length) return '';
+  const parts = entries.map(([key, value]) => {
+    const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+    return `${key}: ${text.length > 60 ? `${text.slice(0, 59)}…` : text}`;
+  });
+  const line = parts.join(' · ');
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
 
 export function urlDetail(scanId, urlId) {
   const urlRow = getUrlRow(urlId);
@@ -135,32 +173,19 @@ export function urlDetail(scanId, urlId) {
       error: row.error,
     })),
 
-    problems: getProblemRows(urlId).map(row => {
-      const definition = PROBLEM_DEFS[row.code] ?? {};
-      return {
-        code: row.code,
-        severity: row.severity,
-        category: row.category,
-        pointsLost: row.points_lost,
-        advisory: ADVISORY_CODE_SET.has(row.code),
-        // null when the finding was not re-verifiable with a plain request.
-        verifyVerdict: row.verify_verdict ?? null,
-        verification: json(row.verify_json, null),
-        title: definition.title ?? row.code,
-        why: definition.why ?? '',
-        cause: definition.cause ?? null,
-        fix: definition.fix ?? '',
-        how: definition.how ?? [],
-        verify: definition.verify ?? null,
-        impact: definition.impact ?? null,
-        effort: definition.effort ?? null,
-        searchUrl: definition.searchQuery
-          ? `https://www.google.com/search?q=${encodeURIComponent(definition.searchQuery)}`
-          : null,
-        evidence: json(row.evidence_json, {}),
-        affectedBots: json(row.affected_bots_json, []),
-      };
-    }),
+    problems: getProblemRows(urlId).map(row => ({
+      code: row.code,
+      severity: row.severity,
+      category: row.category,
+      pointsLost: row.points_lost,
+      advisory: ADVISORY_CODE_SET.has(row.code),
+      // null when the finding was not re-verifiable with a plain request.
+      verifyVerdict: row.verify_verdict ?? null,
+      verification: json(row.verify_json, null),
+      ...problemCopy(row.code),
+      evidence: json(row.evidence_json, {}),
+      affectedBots: json(row.affected_bots_json, []),
+    })),
 
     psi: psiForUrl(urlId),
     graph: getGraph(urlId),
@@ -219,27 +244,52 @@ export function scanSummary(scanId) {
 }
 
 export function problemsReport(scanId) {
-  return topProblems(scanId).map(row => {
-    const definition = PROBLEM_DEFS[row.code] ?? {};
-    return {
-      code: row.code,
-      severity: row.severity,
-      category: definition.category ?? 'access',
-      advisory: ADVISORY_CODE_SET.has(row.code),
-      title: definition.title ?? row.code,
-      why: definition.why ?? '',
-      cause: definition.cause ?? null,
-      fix: definition.fix ?? '',
-      how: definition.how ?? [],
-      verify: definition.verify ?? null,
-      impact: definition.impact ?? null,
-      effort: definition.effort ?? null,
-      searchUrl: definition.searchQuery
-        ? `https://www.google.com/search?q=${encodeURIComponent(definition.searchQuery)}`
-        : null,
-      count: row.count,
-      urlCount: row.urlCount,
-      sampleUrls: problemSampleUrls(scanId, row.code, 5),
-    };
-  });
+  return topProblems(scanId).map(row => ({
+    code: row.code,
+    severity: row.severity,
+    category: PROBLEM_DEFS[row.code]?.category ?? 'access',
+    advisory: ADVISORY_CODE_SET.has(row.code),
+    ...problemCopy(row.code),
+    count: row.count,
+    urlCount: row.urlCount,
+    sampleUrls: problemSampleUrls(scanId, row.code, 5),
+  }));
+}
+
+/**
+ * The flat, line-by-line finding list: one entry per URL × problem, filterable
+ * and exportable. This is the view a developer works down and a client is sent,
+ * as opposed to `problemsReport`, which answers what is wrong site-wide.
+ */
+export function issuesReport(scanId, options = {}) {
+  const { items, total } = listIssues({ scanId, ...options });
+  return {
+    total,
+    totals: issueTotals(scanId),
+    items: items.map(row => {
+      const copy = problemCopy(row.code);
+      return {
+        id: row.id,
+        urlId: row.url_id,
+        url: row.url,
+        code: row.code,
+        severity: row.severity,
+        category: row.category,
+        advisory: ADVISORY_CODE_SET.has(row.code),
+        pointsLost: row.points_lost,
+        verifyVerdict: row.verify_verdict ?? null,
+        score: row.score,
+        grade: row.grade,
+        blocked: !!row.blocked,
+        httpStatus: row.http_status,
+        title: copy.title,
+        why: copy.why,
+        fix: copy.fix,
+        how: copy.how,
+        searchUrl: copy.searchUrl,
+        affectedBots: json(row.affected_bots_json, []),
+        evidence: evidenceLine(json(row.evidence_json, {})),
+      };
+    }),
+  };
 }

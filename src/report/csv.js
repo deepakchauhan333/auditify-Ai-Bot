@@ -1,4 +1,6 @@
 import { getDb } from '../db/index.js';
+import { iterateIssues } from '../db/queries/analytics.js';
+import { problemCopy, evidenceLine } from './payloads.js';
 
 /** Exact column list from API.md §8. */
 export const URL_COLUMNS = [
@@ -77,6 +79,49 @@ export function* botCsvRows(scanId) {
       row.matches_baseline, row.length_delta_pct, row.elapsed_ms,
       (JSON.parse(row.flags_json ?? '[]') ?? []).join(' '),
     ]);
+  }
+}
+
+/**
+ * One row per finding — the sheet handed to a developer or a client.
+ *
+ * `export.csv` is one row per URL with the codes crammed into one cell, which
+ * cannot be sorted by severity or filtered down to a single issue. This is the
+ * same data one line at a time, with the fix text already in the row so nobody
+ * has to look a code up.
+ */
+export const ISSUE_COLUMNS = [
+  'severity', 'code', 'problem', 'url', 'what_we_found', 'why_it_matters', 'how_to_fix',
+  'category', 'points_lost', 'url_score', 'http_status', 'verified', 'guidance_url',
+];
+
+export function* issueCsvRows(scanId, filters = {}) {
+  yield csvRow(ISSUE_COLUMNS);
+  for (const row of iterateIssues(scanId, filters)) {
+    const copy = problemCopy(row.code);
+    yield csvRow([
+      row.severity,
+      row.code,
+      copy.title,
+      row.url,
+      evidenceLine(safeJson(row.evidence_json), { max: 400 }),
+      copy.why,
+      copy.how?.length ? copy.how.map((step, index) => `${index + 1}. ${step}`).join('\n') : copy.fix,
+      row.category,
+      row.points_lost,
+      row.blocked ? 'BLOCKED' : row.score,
+      row.http_status,
+      row.verify_verdict ?? '',
+      copy.searchUrl ?? '',
+    ]);
+  }
+}
+
+function safeJson(text) {
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {};
   }
 }
 

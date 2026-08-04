@@ -11,6 +11,7 @@ import { progressScreen } from './screens/progress.js';
 import { explorerScreen } from './screens/explorer.js';
 import { botMatrixScreen } from './screens/botMatrix.js';
 import { problemsScreen } from './screens/problems.js';
+import { issuesScreen } from './screens/issues.js';
 import { reportsScreen } from './screens/reports.js';
 import { settingsScreen } from './screens/settings.js';
 import { logsScreen } from './screens/logs.js';
@@ -28,6 +29,7 @@ const NAV = [
   { label: 'Bot matrix', icon: '▦', href: scanId => (scanId ? `#/scans/${scanId}/matrix` : '#/scans'), match: /^\/scans\/\d+\/matrix$/ },
   { label: 'Site structure', icon: '⌗', href: scanId => (scanId ? `#/scans/${scanId}/structure` : '#/scans'), match: /^\/scans\/\d+\/structure$/ },
   { label: 'Action plan', icon: '✓', href: scanId => (scanId ? `#/scans/${scanId}/plan` : '#/scans'), match: /^\/scans\/\d+\/plan$/ },
+  { label: 'All issues', icon: '☰', href: scanId => (scanId ? `#/scans/${scanId}/issues` : '#/scans'), match: /^\/scans\/\d+\/issues$/ },
   { label: 'Problems', icon: '!', href: scanId => (scanId ? `#/scans/${scanId}/problems` : '#/scans'), match: /^\/scans\/\d+\/problems$/ },
   { label: 'Reports', icon: '↓', href: scanId => (scanId ? `#/scans/${scanId}/reports` : '#/scans'), match: /^\/scans\/\d+\/reports$/ },
   { label: 'URL library', icon: '⛁', href: () => '#/library', match: /^\/library/ },
@@ -68,6 +70,7 @@ const router = createRouter({
     { path: '/scans/:id/matrix', screen: botMatrixScreen },
     { path: '/scans/:id/structure', screen: structureScreen },
     { path: '/scans/:id/plan', screen: actionPlanScreen },
+    { path: '/scans/:id/issues', screen: issuesScreen },
     { path: '/scans/:id/problems', screen: problemsScreen },
     { path: '/scans/:id/reports', screen: reportsScreen },
     { path: '/compare', screen: compareScreen },

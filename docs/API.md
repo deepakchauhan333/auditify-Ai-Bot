@@ -417,6 +417,40 @@ rather than inferred. `?limit=n`, default 500, hard max 2000.
 ] }
 ```
 
+### `GET /api/scans/:id/issues`
+
+The same findings ungrouped — one entry per `url × problem`, which is the list a
+developer works down and a client is sent. `/problems` answers what is wrong with
+the site; this answers what has to be fixed, line by line. A 900-URL scan has
+thousands of entries, so it is paginated (`limit` up to 2000, default 500).
+
+Filters: `severity` (`critical|high|medium|low`), `code`, `category`, `search`
+(URL substring). Sort: `severity` (default), `url`, `code`, `score` with `dir`.
+An unknown `sort` or `severity` is a 400, never a silent full list.
+
+`totals` counts the whole scan, not the current page, so the header cannot claim
+a page count is the scan total.
+
+```json
+{ "items": [
+  { "id": 8821, "urlId": 771, "url": "https://example.com/products/x",
+    "code": "HTTP_ERROR", "severity": "critical", "category": "access",
+    "advisory": false, "pointsLost": 25, "verifyVerdict": "confirmed",
+    "score": 12, "grade": "critical", "blocked": true, "httpStatus": 502,
+    "title": "Page returns an error status",
+    "why": "A 4xx or 5xx final status means there is nothing to index at this URL.",
+    "fix": "...", "how": ["Check the status …", "If the page moved, add a 301 …"],
+    "evidence": "status: 502",
+    "affectedBots": [], "searchUrl": "https://www.google.com/search?q=…" }
+],
+  "page": 1, "limit": 500, "total": 12774, "totalPages": 26,
+  "totals": { "critical": 92, "high": 1790, "medium": 4331, "low": 6561, "all": 12774 } }
+```
+
+`evidence` is the stored evidence blob flattened to one readable line — a finding
+without its measurement is an assertion, and a pretty-printed JSON block is
+unreadable in a table row or a spreadsheet cell.
+
 ### `GET /api/library`
 
 Every site any scan has touched, with distinct URL counts.
@@ -527,6 +561,22 @@ and no network. This is the shareable deliverable.
 ### `GET /api/scans/:id/export.bots.csv`
 
 One row per `url × bot` — the wide matrix, for pivot-table analysis.
+
+### `GET /api/scans/:id/export.issues.csv`
+
+One row per finding, with the numbered fix already in the row so nobody has to
+look a code up. `export.csv` is one row per URL with the codes crammed into a
+single cell, which cannot be sorted by severity or filtered to one issue.
+
+```
+severity, code, problem, url, what_we_found, why_it_matters, how_to_fix,
+category, points_lost, url_score, http_status, verified, guidance_url
+```
+
+Takes the same `severity`, `code`, `category` and `search` filters as
+`GET /issues`, and the filename carries the severity when one is set. A download
+that ignored the filters on screen would hand over a different list from the one
+that was reviewed. Streamed — a 900-URL scan is roughly 12,000 rows and 10 MB.
 
 ### `GET /api/scans/:id/export.pdf`
 
