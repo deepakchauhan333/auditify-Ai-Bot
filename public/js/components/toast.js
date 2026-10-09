@@ -27,7 +27,12 @@ function dismiss(toast) {
 
 /** `level` ∈ info | ok | warn | error. Errors persist until dismissed. */
 export function toast(message, { level = 'info', detail = null } = {}) {
-  const entry = { timer: null };
+  // A failing request retried by every screen used to stack the same error
+  // three deep; one copy, moved to the top, says the same thing.
+  const duplicate = queue.find(entry => entry.level === level && entry.message === message && entry.detail === detail);
+  if (duplicate) dismiss(duplicate);
+
+  const entry = { timer: null, level, message, detail };
   entry.node = el('div', { class: `toast toast--${level}`, role: level === 'error' ? 'alert' : 'status' }, [
     el('div', { class: 'toast-body' }, [
       el('div', { class: 'toast-message', text: message }),
@@ -40,6 +45,17 @@ export function toast(message, { level = 'info', detail = null } = {}) {
   if (level !== 'error') entry.timer = setTimeout(() => dismiss(entry), AUTO_DISMISS_MS);
   render();
   return () => dismiss(entry);
+}
+
+/**
+ * Errors persist until dismissed, so without this every failure from every
+ * screen visited stays stacked in the corner. Called on navigation: an error
+ * about the screen just left is no longer actionable.
+ */
+export function clearToasts({ level = null } = {}) {
+  for (const entry of [...queue]) {
+    if (!level || entry.level === level) dismiss(entry);
+  }
 }
 
 export const notify = {

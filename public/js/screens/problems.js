@@ -1,6 +1,6 @@
 import { el, fmt, createDisposer } from '../util.js';
 import { api } from '../api.js';
-import { problemBadge, emptyState } from '../components/ui.js';
+import { emptyState, problemHeading } from '../components/ui.js';
 import { notifyError } from '../components/toast.js';
 import { setActiveScan } from '../store.js';
 
@@ -40,10 +40,9 @@ export async function problemsScreen({ params }) {
 
     root.append(el('h2', { class: 'section-h', text: `${severity} (${group.length})` }));
     for (const problem of group) {
-      root.append(el('article', { class: 'problem-card problem-card--wide' }, [
+      root.append(el('article', { class: `problem-card problem-card--wide problem-card--${problem.advisory ? 'low' : problem.severity}` }, [
         el('div', { class: 'problem-head' }, [
-          problemBadge(problem.code, problem.advisory ? 'low' : problem.severity),
-          el('span', { class: 'problem-title', text: problem.title }),
+          problemHeading(problem, { tag: 'h3' }),
           el('span', { class: 'problem-count mono num', text: `${fmt.int(problem.urlCount)} URLs` }),
         ]),
         el('p', { class: 'problem-why', text: problem.why }),

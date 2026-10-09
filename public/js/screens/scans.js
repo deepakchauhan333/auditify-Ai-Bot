@@ -39,16 +39,30 @@ export async function scansScreen({ navigate }) {
     return haystack.includes(term.toLowerCase());
   }
 
-  async function remove(scan) {
+  /**
+   * Deleting a large scan removes its files and vacuums the database, which
+   * takes seconds. Without a busy state the button looked dead and got clicked
+   * again.
+   */
+  async function remove(scan, button, cardNode) {
     if (!confirm(`Delete "${scan.name}" and all of its results?`)) return;
+    button.disabled = true;
+    button.textContent = 'Deleting…';
+    cardNode.classList.add('is-busy');
+    cardNode.setAttribute('aria-busy', 'true');
     try {
       await api.deleteScan(scan.id);
       notify.ok(`Scan #${scan.id} deleted`);
       selection.delete(scan.id);
+      compareBtn.disabled = selection.size !== 2;
       await load();
       render();
     } catch (err) {
-      notifyError(err);
+      notifyError(err, 'Could not delete the scan');
+      button.disabled = false;
+      button.textContent = 'Delete';
+      cardNode.classList.remove('is-busy');
+      cardNode.removeAttribute('aria-busy');
     }
   }
 
@@ -71,9 +85,20 @@ export async function scansScreen({ navigate }) {
       onchange: event => toggleCompare(scan, event.target.checked),
     });
 
-    const open = () => navigate(scan.status === 'running' ? `/scans/${scan.id}/progress` : `/scans/${scan.id}`);
+    // A paused scan is resumed from its progress page, so that is where it opens.
+    const live = scan.status === 'running' || scan.status === 'paused';
+    const open = () => navigate(live ? `/scans/${scan.id}/progress` : `/scans/${scan.id}`);
 
-    return el('article', {
+    // The server refuses to delete a scan its runner still holds, paused included.
+    const deletable = !live && !scan.running;
+    const deleteBtn = el('button', {
+      class: 'btn btn--ghost btn--sm',
+      disabled: !deletable,
+      title: deletable ? 'Delete this scan and all of its results' : 'Cancel the scan first — a running or paused scan cannot be deleted',
+      'aria-label': deletable ? `Delete scan ${scan.id}` : `Delete scan ${scan.id} (cancel the scan first)`,
+    }, ['Delete']);
+
+    const node = el('article', {
       class: `scan-card scan-card--${scan.status}`,
       style: tone ? `--scan-tone:${tone}` : null,
       tabindex: '0',
@@ -109,16 +134,16 @@ export async function scansScreen({ navigate }) {
 
       el('div', { class: 'scan-card-actions' }, [
         checkbox,
-        el('button', {
-          class: 'btn btn--ghost btn--sm',
-          disabled: scan.status === 'running',
-          onclick: event => {
-            event.stopPropagation();
-            remove(scan);
-          },
-        }, ['Delete']),
+        deletable ? null : el('span', { class: 'dim micro', text: 'cancel to delete' }),
+        deleteBtn,
       ]),
     ]);
+
+    deleteBtn.addEventListener('click', event => {
+      event.stopPropagation();
+      remove(scan, deleteBtn, node);
+    });
+    return node;
   }
 
   function render() {
@@ -185,8 +210,21 @@ export async function compareScreen({ query }) {
   const root = el('div', { class: 'screen stack' });
 
   let result;
+  let scanA;
+  let scanB;
+  let titles = new Map();
   try {
-    result = await api.compare(Number(query.a), Number(query.b));
+    let problemsA;
+    let problemsB;
+    [result, scanA, scanB, problemsA, problemsB] = await Promise.all([
+      api.compare(Number(query.a), Number(query.b)),
+      api.scan(Number(query.a)),
+      api.scan(Number(query.b)),
+      // Titles only — a missing list just leaves the codes showing.
+      api.problems(Number(query.a)).then(r => r.items).catch(() => []),
+      api.problems(Number(query.b)).then(r => r.items).catch(() => []),
+    ]);
+    titles = new Map([...problemsA, ...problemsB].map(problem => [problem.code, problem.title]));
   } catch (err) {
     notifyError(err, 'Could not compare those scans');
     root.append(emptyState(err.message ?? 'Comparison failed.'));
@@ -194,9 +232,19 @@ export async function compareScreen({ query }) {
   }
 
   const delta = result.avgScoreDelta;
+  const modeA = result.scanA.mode ?? scanA.mode;
+  const modeB = result.scanB.mode ?? scanB.mode;
   root.append(
     el('h1', { class: 'page-title', text: 'Comparison' }),
-    el('p', { class: 'dim mono', text: `#${result.scanA.id} ${result.scanA.name} → #${result.scanB.id} ${result.scanB.name}` }),
+    el('p', { class: 'dim mono', text: `#${result.scanA.id} ${result.scanA.name} (${modeA}) → #${result.scanB.id} ${result.scanB.name} (${modeB})` }),
+    // Quick mode probes fewer bots than standard or deep, so the same site
+    // scores differently by mode alone — the deltas below would be mostly noise.
+    modeA === modeB
+      ? null
+      : el('div', { class: 'warning-banner', role: 'alert' }, [
+        el('strong', { text: 'These scans used different modes, so their scores are not comparable. ' }),
+        el('span', { text: `#${result.scanA.id} ran in ${modeA} mode and #${result.scanB.id} in ${modeB} mode. Each mode probes a different set of bots, so score and bot-access changes below partly reflect the mode, not the site. Re-run both in the same mode for a fair comparison.` }),
+      ]),
 
     el('div', { class: 'grid-metrics' }, [
       metric('Average score', delta === null ? '—' : `${fmt.num(result.scanB.avgScore, 1)}`, delta, 'up'),
@@ -208,7 +256,7 @@ export async function compareScreen({ query }) {
 
     section('Problem changes', result.problemDelta.length
       ? simpleTable(['Problem', 'Before', 'After', 'Change'], result.problemDelta.map(row => [
-        row.code, fmt.int(row.before), fmt.int(row.after), signed(row.delta),
+        titles.get(row.code) ? `${titles.get(row.code)} (${row.code})` : row.code, fmt.int(row.before), fmt.int(row.after), signed(row.delta),
       ]))
       : emptyState('No problem counts changed.')),
 
@@ -220,7 +268,7 @@ export async function compareScreen({ query }) {
 
     section('Biggest regressions', result.topRegressions.length
       ? simpleTable(['URL', 'Before', 'After', 'New problems'], result.topRegressions.map(row => [
-        row.url, String(row.scoreBefore), String(row.scoreAfter), row.newProblems.join(' ') || '—',
+        row.url, String(row.scoreBefore), String(row.scoreAfter), row.newProblems.map(code => titles.get(code) ?? code).join(' · ') || '—',
       ]))
       : emptyState('Nothing regressed.')),
   );

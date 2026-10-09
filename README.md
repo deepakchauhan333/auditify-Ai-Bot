@@ -57,6 +57,18 @@ npm start
 http://localhost:7788
 ```
 
+**On Windows, double-click `Start Rillex Bot Vision.bat`** (or a desktop shortcut
+to it). It installs dependencies on first run, starts the server, waits until it
+answers, and opens the browser. Clicking it again while it is running just
+reopens the browser. Close its window to stop the server. Timing and the
+auto-open live under `launcher` in `config.default.json`.
+
+If the window is closed mid-scan, that scan stays `running`. Finish it with:
+
+```bash
+node src/cli.js resume --scan <id>
+```
+
 Or from the command line:
 
 ```bash
@@ -140,11 +152,24 @@ the internal link graph, and everything derivable from them.
 
 ## Site crawl
 
-Point it at a list of URLs, a sitemap, or a single page and let it follow links:
+**New scan → Crawl a site** (the default tab): give it one start URL and it
+follows every internal link, the way Screaming Frog's spider mode does. Or paste
+a URL list, upload a CSV, or start from the sitemap.
 
-```json
-{ "crawl": { "followLinks": true, "maxDepth": 5, "maxDiscovered": 50000 } }
-```
+What a crawl follows, and why it skipped the rest:
+
+| Option | Default | |
+|---|---|---|
+| Depth | 5 | clicks from the start URL |
+| Stop after | 50,000 URLs | |
+| Respect robots.txt | on | disallowed URLs are counted, never fetched |
+| Include subdomains | off | on: blog.example.com counts as the same site |
+| Skip URLs with a query string | off | the usual escape from faceted-navigation traps |
+| Only follow / never follow | — | regular expressions; exclude wins |
+
+Images, video, archives, fonts, CSS and JS links are not followed. The scan log
+and the summary list how many URLs were left out for each reason, with examples.
+Depth is stored per URL, so a resumed crawl carries on where it was.
 
 From the link graph it derives what a per-page check cannot know:
 
@@ -153,6 +178,27 @@ From the link graph it derives what a per-page check cannot know:
 - **Internal link score** — PageRank over your own links, 0–100
 - **Inbound links in raw HTML** — a page whose only links are JavaScript-rendered is invisible to every AI crawler
 - **Duplicate content clusters**, **broken internal links**, **links pointing at redirects**
+
+### Data tabs and bulk exports
+
+**Data** shows one field across every crawled page, Screaming Frog style:
+Response codes, Page titles, Meta description, H1, Canonicals, Directives,
+Hreflang, Images and Content, each with filters such as *missing*, *duplicate*,
+*over max length* and *multiple*, and a count on every filter. Any view
+downloads as CSV, as do every internal link (with anchor text, and whether the
+link exists without JavaScript), every outbound link, and every redirect chain.
+
+### AI visibility
+
+Which AI crawlers can read the site, grouped by what they do with it: **model
+training** (GPTBot, ClaudeBot, CCBot…), **AI search indexes** (OAI-SearchBot,
+Claude-SearchBot, PerplexityBot…) and **live fetches for a user** (ChatGPT-User,
+Claude-User…). Blocking training crawlers is a common, deliberate choice that
+costs nothing in AI answers; blocking the search and live-fetch crawlers is what
+keeps a site out of them — the report tells the two apart. It also counts pages
+that are empty without JavaScript, pages with `nosnippet`, and checks for an
+`/llms.txt` (reported as information only: it is a proposal no major AI
+provider has confirmed using).
 
 ### Site structure
 
@@ -226,7 +272,7 @@ best use of the next hour. Tick tasks off as you go, or export the whole plan:
 
 ## Problems it finds
 
-**139 checks** across three families.
+**141 checks** across three families.
 
 **40 scored problems** — the ones that move the 0–100 score:
 `ROBOTS_DISALLOW` · `NOINDEX` · `CSS_BLOCKED` · `JS_BLOCKED` · `JS_ONLY_CONTENT` ·
@@ -235,16 +281,16 @@ best use of the next hour. Tick tasks off as you go, or export the whole plan:
 `CANONICAL_MISMATCH` · `THIN_CONTENT` · `SLOW_TTFB` · `DUPLICATE_TITLE` ·
 `NO_H1` · `NOT_IN_SITEMAP` · `JSONLD_INVALID` · `FEW_INTERNAL_LINKS` · and 19 more.
 
-**87 advisories** — worth a developer's time, deliberately worth zero points:
+**89 advisories** — worth a developer's time, deliberately worth zero points:
 
 | Family | Covers |
 |---|---|
 | Security | HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, cookie flags, version leakage, insecure form actions, `target=_blank` without `noopener`, certificate expiry |
 | Markup validity | duplicate `<title>` / canonical / robots meta, metadata reparented out of `<head>`, meta refresh, `<base href>`, duplicate ids, deprecated tags, content trapped in an iframe |
-| Indexability | relative canonical, missing canonical, page-level nofollow, `nosnippet` blocking AI citation, paginated pages canonicalising to page 1, noindex and redirects listed in the sitemap |
+| Indexability | robots.txt blocking only AI or social crawlers, relative canonical, missing canonical, page-level nofollow, `nosnippet` blocking AI citation, paginated pages canonicalising to page 1, noindex and redirects listed in the sitemap |
 | hreflang | missing `x-default`, missing self-reference, hreflang contradicting the canonical |
 | Links & media | empty and generic anchor text, internal nofollow, oversized and broken images, missing dimensions (CLS), legacy formats, no `srcset`, page weight, request count, preconnect, ETag |
-| Content | Flesch readability, over-long sentences, placeholder text, missing H2s, meta description length, title identical to H1 |
+| Content | HTML entities double-encoded into the title or description, Flesch readability, over-long sentences, placeholder text, missing H2s, meta description length, title identical to H1 |
 | Structured data | missing required properties, empty values, duplicate singleton types, microdata without JSON-LD, schema URL not matching the canonical, FAQ markup with no visible questions |
 
 Advisories never move the score, so the 0–100 model stays comparable scan over scan.
@@ -435,6 +481,7 @@ sends around 38,000 requests. The tool enforces a per-domain rate cap and honour
 
 ```bash
 node src/cli.js scan --urls urls.txt --mode deep --out report.json --yes
+node src/cli.js scan --url https://example.com/ --follow --depth 3 --exclude '/cart' --yes   # crawl a site
 node src/cli.js resume  --scan 14        # continue an interrupted scan
 node src/cli.js rescore --scan 14        # re-apply current weights, no crawling
 node src/cli.js report  --scan 14 --format html --out report.html

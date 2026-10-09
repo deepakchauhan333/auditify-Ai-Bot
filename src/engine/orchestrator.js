@@ -23,6 +23,8 @@ import { botsByKeys } from '../db/queries/bots.js';
 import { checkpointUrl } from '../db/queries/results.js';
 import { insertLinks, insertExternalLinks } from '../db/queries/links.js';
 import { checkExternalLinks } from './externalLinks.js';
+import { createSpider } from './spider.js';
+import { checkLlmsTxt } from './llmsTxt.js';
 import * as scanQueries from '../db/queries/scans.js';
 import * as urlQueries from '../db/queries/urls.js';
 
@@ -55,42 +57,12 @@ export function createOrchestrator({ scanId, emit = () => {} }) {
   const sitemapMembers = new Map();
   const domainPrep = new Map();
 
-  const state = { paused: false, cancelled: false, active: 0, done: 0, failed: 0, startedAt: null, discovered: 0 };
+  const state = { paused: false, cancelled: false, active: 0, done: 0, failed: 0, startedAt: null };
 
-  /**
-   * Link-following crawl. Seeds start at depth 0; every internal link found on a
-   * page is queued one level deeper, up to `crawl.maxDepth`. This is how a site
-   * gets crawled without being handed a URL list — and the only way to find pages
-   * that are in no sitemap.
-   */
-  const depthOf = new Map();
+  // Link-following crawl: scope, robots.txt and depth live in spider.js.
+  const spider = createSpider({ scanId, config, robotsCache });
   let discovered = [];
 
-  function spider(fromUrlId, links) {
-    if (!config.crawl.followLinks) return [];
-    const depth = depthOf.get(fromUrlId) ?? 0;
-    if (depth >= config.crawl.maxDepth) return [];
-    if (state.discovered >= config.crawl.maxDiscovered) return [];
-
-    const targets = links
-      .filter(link => !link.nofollow)
-      .map(link => link.url)
-      .filter(url => !seenUrls.has(url));
-
-    const added = [];
-    for (const url of targets) {
-      if (state.discovered >= config.crawl.maxDiscovered) break;
-      seenUrls.add(url);
-      const row = urlQueries.addDiscoveredUrl(scanId, url);
-      if (!row) continue;
-      depthOf.set(row.id, depth + 1);
-      state.discovered++;
-      added.push(row);
-    }
-    return added;
-  }
-
-  const seenUrls = new Set();
 
   function event(payload) {
     emit(payload);
@@ -143,11 +115,18 @@ export function createOrchestrator({ scanId, emit = () => {} }) {
       compression: null,
     });
 
+    // One request per domain, after the row exists. rawFetch never throws, so a
+    // missing or unreachable llms.txt is just a recorded result.
+    const llms = config.llmsTxt?.enabled
+      ? await checkLlmsTxt(origin, { limiter, signal: controller.signal, config })
+      : null;
+    if (llms) urlQueries.setDomainLlmsTxt(scanId, domain, llms);
+
     event({
       type: 'scan:log',
       level: 'info',
       stage: 'robots',
-      message: `${domain}: robots.txt ${robots.exists ? 'found' : 'missing'}, ${sitemap.count} sitemap URLs`,
+      message: `${domain}: robots.txt ${robots.exists ? 'found' : 'missing'}, ${sitemap.count} sitemap URLs${llms ? `, llms.txt ${llms.present ? 'found' : 'missing'}` : ''}`,
       data: { domain, robotsExists: robots.exists, sitemapUrls: sitemap.count, warnings: sitemap.warnings },
     });
     return connection;
@@ -178,13 +157,14 @@ export function createOrchestrator({ scanId, emit = () => {} }) {
       maxBodyBytes: config.engine.maxBodyBytes,
     });
 
-    const rawFactsOut = extractFacts(rawResult.body, { baseUrl: rawResult.finalUrl ?? normalizedUrl });
+    const includeSubdomains = config.crawl.sameOriginOnly === false;
+    const rawFactsOut = extractFacts(rawResult.body, { baseUrl: rawResult.finalUrl ?? normalizedUrl, includeSubdomains });
     const renderedFacts = renderResult?.ok
-      ? extractFacts(renderResult.html, { baseUrl: renderResult.finalUrl ?? normalizedUrl })
+      ? extractFacts(renderResult.html, { baseUrl: renderResult.finalUrl ?? normalizedUrl, includeSubdomains })
       : null;
 
     stage('parity');
-    const parity = computeParity({ raw: rawFactsOut, rendered: renderedFacts, config });
+    const parity = computeParity({ raw: rawFactsOut, rendered: renderedFacts, rawTruncated: rawResult.truncated, config });
 
     stage('resources');
     const resources = renderResult?.ok ? await auditor.audit(renderResult.resourceLog, normalizedUrl) : [];
@@ -250,7 +230,7 @@ export function createOrchestrator({ scanId, emit = () => {} }) {
     // Outbound links are recorded but not fetched here — they are checked once
     // per distinct URL after the crawl, not once per page that links to them.
     insertExternalLinks(scanId, urlId, rawFactsOut.links?.external ?? []);
-    discovered = discovered.concat(spider(urlId, allLinks));
+    discovered = discovered.concat(await spider.discover(urlId, allLinks));
 
     // Hashed from readable text, not raw HTML: a client-rendered site ships the
     // same shell on every page, so hashing the markup would report every URL as
@@ -349,22 +329,37 @@ export function createOrchestrator({ scanId, emit = () => {} }) {
           const batch = discovered;
           discovered = [];
           scanQueries.setUrlTotal(scanId, urlQueries.countUrls(scanId));
-          for (const next of batch) enqueue(next);
+          for (const next of batch) {
+            // The standard-mode 38-bot sample was drawn from the seeds alone, so
+            // a crawl seeded with one URL probed every page it found with only
+            // the core bots. Discovered pages top the sample up, shallowest first.
+            if (scan.mode === 'standard' && deepBotSample.size < config.engine.sampleSize) deepBotSample.add(next.id);
+            enqueue(next);
+          }
         }
         emitProgress();
       }
     });
 
-    for (const row of pending) {
-      depthOf.set(row.id, 0);
-      seenUrls.add(row.normalized_url);
-      enqueue(row);
-    }
+    spider.init();
+    for (const row of pending) enqueue(row);
 
     await queue.onIdle();
     // Progress is throttled, so the last increment is usually swallowed. Without
     // a forced emit the UI sits at "999 / 1000" after the scan has finished.
     emitProgress(true);
+
+    const crawl = spider.stats();
+    if (crawl.followLinks) {
+      const reasons = Object.entries(crawl.skipped).map(([reason, n]) => `${n} ${reason}`).join(', ');
+      event({
+        type: 'scan:log',
+        level: 'info',
+        stage: 'crawl',
+        message: `link following found ${crawl.discovered} URLs${reasons ? `; not followed: ${reasons}` : ''}`,
+        data: crawl,
+      });
+    }
 
     // Outbound links, after the crawl: the same external URL is typically linked
     // from hundreds of pages, and checking it once is the entire point.
@@ -401,7 +396,7 @@ export function createOrchestrator({ scanId, emit = () => {} }) {
       // A cancelled scan still has every completed URL scored. Skipping the
       // rollup would leave summary_json null and show the user an empty
       // dashboard for work that was actually done.
-      const partial = state.done > 0 ? finalizeScan(scanId, { config, timing }) : null;
+      const partial = state.done > 0 ? finalizeScan(scanId, { config, timing, crawl }) : null;
       scanQueries.setScanStatus(scanId, 'cancelled', { finishedAt });
       event({ type: 'scan:cancelled', scanId, done: state.done, summary: partial });
       return;
@@ -436,7 +431,7 @@ export function createOrchestrator({ scanId, emit = () => {} }) {
       }
     }
 
-    const summary = finalizeScan(scanId, { config, timing });
+    const summary = finalizeScan(scanId, { config, timing, crawl });
     scanQueries.setScanStatus(scanId, 'completed', { finishedAt });
     event({
       type: 'scan:finished',

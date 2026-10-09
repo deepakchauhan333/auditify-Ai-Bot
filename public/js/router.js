@@ -3,7 +3,7 @@
  * factory returns `{ el, update, destroy }` and destroy() is always called
  * before the next screen mounts.
  */
-export function createRouter({ mount, routes, fallback }) {
+export function createRouter({ mount, routes, fallback, onRouteChange = null }) {
   let current = null;
   let currentPath = null;
 
@@ -37,6 +37,10 @@ export function createRouter({ mount, routes, fallback }) {
     const token = ++renderToken;
     const matched = parse(location.hash);
     const resolved = matched ?? { route: fallback, params: {}, query: {}, path: '/' };
+
+    // Overlays live outside the mount (drawers, toasts) and belong to the
+    // screen being left, so they go before the next one starts loading.
+    onRouteChange?.();
 
     // destroy() must release every listener and close every EventSource.
     current?.destroy?.();

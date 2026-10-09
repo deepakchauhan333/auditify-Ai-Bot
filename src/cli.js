@@ -60,14 +60,36 @@ function attachProgress(scanId) {
   };
 }
 
+/** Only the crawl options the user actually passed, so config.json defaults still apply. */
+function crawlOverrides(options) {
+  if (!options.follow) return {};
+  const crawl = { followLinks: true };
+  if (options.depth !== undefined) crawl.maxDepth = options.depth;
+  if (options.max !== undefined) crawl.maxDiscovered = options.max;
+  if (options.include) crawl.include = options.include;
+  if (options.exclude) crawl.exclude = options.exclude;
+  if (options.subdomains) crawl.sameOriginOnly = false;
+  if (options.skipQueryUrls) crawl.ignoreQueryStrings = true;
+  if (options.ignoreRobots) crawl.respectRobots = false;
+  return { crawl };
+}
+
 program
   .command('scan')
-  .description('crawl a list of URLs and score them')
+  .description('score a list of URLs, or crawl a site by following its links (--follow)')
   .option('-u, --urls <file>', 'file with one URL per line')
   .option('--url <url...>', 'one or more URLs directly')
   .option('-m, --mode <mode>', 'quick | standard | deep', 'standard')
   .option('-n, --name <name>', 'scan name')
   .option('-o, --out <file>', 'write a JSON report when the scan finishes')
+  .option('-f, --follow', 'crawl the site: follow internal links from the given URLs', false)
+  .option('--depth <n>', 'with --follow: how many clicks from the start URL to go', Number)
+  .option('--max <n>', 'with --follow: stop after discovering this many URLs', Number)
+  .option('--include <regex...>', 'with --follow: only follow URLs matching one of these')
+  .option('--exclude <regex...>', 'with --follow: never follow URLs matching these')
+  .option('--subdomains', 'with --follow: treat every subdomain of the site as internal', false)
+  .option('--skip-query-urls', 'with --follow: skip URLs that have a query string (faceted navigation)', false)
+  .option('--ignore-robots', 'with --follow: follow links robots.txt disallows (your own site only)', false)
   .option('--yes', 'confirm you own these sites or have permission to crawl them', false)
   .action(async options => {
     boot();
@@ -80,6 +102,7 @@ program
       mode: options.mode,
       ownershipAck: options.yes || !config.safety.requireOwnershipAck,
       source: options.urls ? 'csv' : 'manual',
+      config: crawlOverrides(options),
     });
 
     logger.info(

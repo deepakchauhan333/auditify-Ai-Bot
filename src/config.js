@@ -28,6 +28,8 @@ export const LIMITS = {
   'engine.retries': { min: 0, max: 5, code: 'INVALID_VALUE' },
   'engine.maxRedirects': { min: 0, max: 20, code: 'INVALID_VALUE' },
   'server.port': { min: 1, max: 65535, code: 'INVALID_VALUE' },
+  'crawl.maxDepth': { min: 1, max: 50, code: 'INVALID_VALUE' },
+  'crawl.maxDiscovered': { min: 1, max: 100000, code: 'INVALID_VALUE' },
 };
 
 export class ConfigError extends Error {
@@ -99,11 +101,78 @@ export function validateSettings(candidate) {
       });
     }
   }
+  // A bad pattern has to fail here, at save or scan creation, not halfway
+  // through a crawl when the first discovered link is tested against it.
+  for (const key of ['crawl.include', 'crawl.exclude']) {
+    for (const pattern of getPath(candidate, key) ?? []) {
+      try {
+        new RegExp(pattern, 'i');
+      } catch (err) {
+        throw new ConfigError('INVALID_VALUE', `${key} pattern "${pattern}" is not a valid regular expression`, {
+          key, received: pattern, reason: err.message,
+        });
+      }
+    }
+  }
   const chrome = getPath(candidate, 'bots.chromeVersion');
   if (chrome !== undefined && !CHROME_VERSION_RE.test(chrome)) {
     throw new ConfigError('INVALID_VALUE', 'bots.chromeVersion must match \\d+.\\d+.\\d+.\\d+', {
       key: 'bots.chromeVersion', received: chrome,
     });
+  }
+  return true;
+}
+
+/**
+ * Sections no API request may change. `server` and `auth` are the interlock that
+ * keeps a crawler trigger off the network, `paths` decides where files are
+ * written, and the Telegram token has its own endpoint.
+ */
+export const LOCKED_SECTIONS = new Set(['server', 'paths', 'auth', 'telegram']);
+
+/**
+ * What a single scan may tune for itself. Safety and scoring stay global: a
+ * per-scan `safety.requireOwnershipAck: false` would make the server-side
+ * ownership check optional for whoever sends the request.
+ */
+export const SCAN_OVERRIDE_SECTIONS = new Set(['engine', 'capture', 'crawl', 'externalLinks']);
+
+const kindOf = value => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value);
+
+function checkLeaf(dotted, value, fallback) {
+  const expected = kindOf(fallback);
+  const actual = kindOf(value);
+  // A null default marks an optional free-form value, e.g. a UA suffix.
+  const optionalOk = expected === 'null' && ['null', 'string', 'number'].includes(actual);
+  const numberOk = actual === 'number' && Number.isFinite(value) && value >= 0;
+  // Every list in the config is a list of strings: patterns, extensions, severities.
+  const listOk = actual === 'array' && value.every(entry => typeof entry === 'string');
+  if (optionalOk || (expected === actual && (actual !== 'number' || numberOk) && (actual !== 'array' || listOk))) return;
+  const WANTED = { number: 'a non-negative number', array: 'a list of text values', null: 'a string' };
+  const wanted = WANTED[expected] ?? `a ${expected}`;
+  throw new ConfigError('INVALID_VALUE', `${dotted} must be ${wanted}`, { key: dotted, received: value });
+}
+
+function checkShape(dotted, value, fallback) {
+  if (fallback === undefined) throw new ConfigError('UNKNOWN_SETTING', `${dotted} is not a setting`, { key: dotted });
+  if (!isPlainObject(fallback)) return checkLeaf(dotted, value, fallback);
+  if (!isPlainObject(value)) throw new ConfigError('INVALID_VALUE', `${dotted} must be an object`, { key: dotted });
+  for (const [key, child] of Object.entries(value)) checkShape(`${dotted}.${key}`, child, fallback[key]);
+}
+
+/**
+ * Validates a partial settings object from an API request against the shape of
+ * the shipped defaults: no unknown keys, no type changes, no negative numbers,
+ * nothing in a locked section. `allowedSections` narrows it further.
+ */
+export function validatePatch(patch, { allowedSections = null } = {}) {
+  if (!isPlainObject(patch)) throw new ConfigError('INVALID_VALUE', 'settings must be a JSON object');
+  const defaults = getDefaults();
+  for (const [section, value] of Object.entries(patch)) {
+    if (LOCKED_SECTIONS.has(section) || (allowedSections && !allowedSections.has(section))) {
+      throw new ConfigError('SETTING_LOCKED', `${section} settings cannot be changed here — edit config.json`, { key: section });
+    }
+    checkShape(section, value, defaults[section]);
   }
   return true;
 }
@@ -161,6 +230,15 @@ export function getConfig() {
 
 export function getDefaults() {
   return readJson(DEFAULTS_FILE);
+}
+
+/**
+ * Defaults plus config.json, without the environment overrides. Saving starts
+ * from this so a value that came from the environment — a port, a database path,
+ * a Telegram token — is never copied into config.json in plain text.
+ */
+export function getFileConfig() {
+  return mergeConfig(getDefaults(), readJson(OVERRIDES_FILE) ?? {});
 }
 
 /** Persist only the difference from the shipped defaults, so upgrades keep working. */

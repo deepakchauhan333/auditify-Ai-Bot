@@ -9,7 +9,7 @@ const { migrate } = await import('../src/db/migrate.js');
 const { prepareScan } = await import('../src/engine/scanSetup.js');
 const { runScanToCompletion } = await import('../src/engine/runner.js');
 const { buildActionPlan, actionPlanMarkdown, actionPlanRows, ACTION_PLAN_COLUMNS } = await import('../src/report/actionPlan.js');
-const { PROBLEM_DEFS, PROBLEM_CODES, ADVISORY_CODES, SITE_FINDING_CODES } = await import('../src/scoring/problemDetector.js');
+const { PROBLEM_DEFS, PROBLEM_CODES, ADVISORY_CODES, SITE_FINDING_CODES, ADVISORY_DETECTOR_CODES } = await import('../src/scoring/problemDetector.js');
 
 let fixture;
 let plan;
@@ -38,7 +38,7 @@ afterAll(async () => {
 
 /** Every code the engine can emit must have copy a developer can act on. */
 describe('problem definitions', () => {
-  const allCodes = [...PROBLEM_CODES, ...ADVISORY_CODES, ...SITE_FINDING_CODES];
+  const allCodes = [...PROBLEM_CODES, ...ADVISORY_CODES, ...SITE_FINDING_CODES, ...ADVISORY_DETECTOR_CODES];
 
   it('covers every emitted code', () => {
     const missing = allCodes.filter(code => !PROBLEM_DEFS[code]);

@@ -29,25 +29,35 @@ export function insertUrls(scanId, entries, source = 'manual') {
 }
 
 /**
- * Adds a URL found by following a link. Returns null when it is already in the
- * scan — the UNIQUE constraint does the deduplication, so two pages linking to
- * the same target cannot queue it twice.
+ * Adds URLs found by following links, in one transaction. Returns only the rows
+ * that were new — the UNIQUE constraint does the deduplication, so two pages
+ * linking to the same target cannot queue it twice. Depth and parent are stored
+ * so a resumed crawl keeps honouring maxDepth.
  */
-export function addDiscoveredUrl(scanId, normalizedUrl) {
-  let domain;
-  try {
-    domain = hostnameOf(normalizedUrl);
-  } catch {
-    return null;
-  }
-  const info = getDb()
-    .prepare(
-      `INSERT OR IGNORE INTO urls (scan_id, url, normalized_url, domain, source)
-       VALUES (?, ?, ?, ?, 'discovered')`,
-    )
-    .run(scanId, normalizedUrl, normalizedUrl, domain);
-  if (!info.changes) return null;
-  return { id: info.lastInsertRowid, url: normalizedUrl, normalized_url: normalizedUrl, domain, attempts: 0 };
+export function addDiscoveredUrls(scanId, entries) {
+  const db = getDb();
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO urls (scan_id, url, normalized_url, domain, source, discovery_depth, found_on_url_id)
+     VALUES (@scanId, @url, @url, @domain, 'discovered', @depth, @foundOn)`,
+  );
+  const run = db.transaction(rows => {
+    const added = [];
+    for (const row of rows) {
+      const info = insert.run({ scanId, ...row });
+      if (info.changes) {
+        added.push({
+          id: info.lastInsertRowid, url: row.url, normalized_url: row.url, domain: row.domain,
+          attempts: 0, discovery_depth: row.depth,
+        });
+      }
+    }
+    return added;
+  });
+  return run(entries.map(entry => ({ url: entry.url, domain: hostnameOf(entry.url), depth: entry.depth, foundOn: entry.foundOn })));
+}
+
+export function countDiscovered(scanId) {
+  return getDb().prepare("SELECT COUNT(*) AS n FROM urls WHERE scan_id = ? AND source = 'discovered'").get(scanId).n;
 }
 
 export function countUrls(scanId) {
@@ -55,14 +65,16 @@ export function countUrls(scanId) {
 }
 
 export function queuedUrls(scanId, limit = null) {
-  const sql = `SELECT id, url, normalized_url, domain, attempts FROM urls
+  const sql = `SELECT id, url, normalized_url, domain, attempts, discovery_depth FROM urls
                WHERE scan_id = ? AND state IN ('queued','running')
                ORDER BY id${limit ? ' LIMIT ' + Number(limit) : ''}`;
   return getDb().prepare(sql).all(scanId);
 }
 
 export function allUrls(scanId) {
-  return getDb().prepare('SELECT id, url, normalized_url, domain, state FROM urls WHERE scan_id = ? ORDER BY id').all(scanId);
+  return getDb()
+    .prepare('SELECT id, url, normalized_url, domain, state, discovery_depth FROM urls WHERE scan_id = ? ORDER BY id')
+    .all(scanId);
 }
 
 export function getUrlRow(urlId) {
@@ -107,6 +119,13 @@ export function primaryDomain(entries) {
     if (!best || count > best.count) best = { domain, count };
   }
   return best?.domain ?? null;
+}
+
+/** Stored separately: it is fetched after robots.txt and must not delay the crawl's start. */
+export function setDomainLlmsTxt(scanId, domain, result) {
+  getDb()
+    .prepare('UPDATE domains SET llms_txt_json = ? WHERE scan_id = ? AND domain = ?')
+    .run(JSON.stringify(result), scanId, domain);
 }
 
 export function upsertDomainFacts(scanId, domain, facts) {

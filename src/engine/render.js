@@ -103,6 +103,10 @@ export async function renderPage(url, { scanId = 0, signal = null, config = getC
 
       let response = null;
       let fallbackUsed = false;
+      // Timed from here, not from renderPage's entry: waiting for a free browser
+      // page is this tool's queue, and the settle delay below is ours too. Both
+      // used to count, so a 54 ms local page was reported as an 8 s render.
+      const navigationStartedAt = performance.now();
 
       try {
         response = await page.goto(url, { waitUntil: 'networkidle', timeout: config.engine.renderTimeoutMs });
@@ -113,6 +117,7 @@ export async function renderPage(url, { scanId = 0, signal = null, config = getC
         response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: config.engine.renderTimeoutMs });
       }
 
+      const navigationMs = Math.round(performance.now() - navigationStartedAt);
       if (signal?.aborted) throw Object.assign(new Error('aborted'), { code: 'ABORT_ERR' });
       await sleep(fallbackUsed ? config.engine.settleMs * 2 : config.engine.settleMs);
 
@@ -140,7 +145,7 @@ export async function renderPage(url, { scanId = 0, signal = null, config = getC
         html,
         redirectChain: chain,
         hops: chain.length,
-        timing: { ...timings, totalMs: Math.round(performance.now() - startedAt) },
+        timing: { ...timings, navigationMs, totalMs: Math.round(performance.now() - startedAt) },
         consoleErrors: state.consoleErrors,
         pageErrors: state.pageErrors,
         errorSamples: state.errorSamples,

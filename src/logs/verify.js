@@ -91,15 +91,37 @@ function extractPrefixes(document) {
   return prefixes.map(entry => entry.ipv4Prefix ?? entry.ipv6Prefix ?? entry.prefix).filter(Boolean);
 }
 
+/**
+ * Addresses a log records when the server sits behind a proxy or load balancer.
+ * They have no public PTR record, and that says nothing about the client.
+ */
+const NON_PUBLIC_RANGES = [
+  '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.0/8', '169.254.0.0/16', '100.64.0.0/10',
+  '::1/128', 'fc00::/7', 'fe80::/10',
+];
+
+export function isNonPublicIp(ip) {
+  return NON_PUBLIC_RANGES.some(cidr => ipInCidr(ip, cidr));
+}
+
+/** DNS answered, and the answer is "no such record". Anything else is missing data. */
+const DEFINITE_NO_RECORD = new Set(['ENOTFOUND', 'ENODATA']);
+
 /** Reverse DNS plus forward confirmation — a PTR record alone is trivially forged. */
 export async function verifyByReverseDns(ip, pattern) {
+  if (isNonPublicIp(ip)) return { verdict: VERDICTS.UNVERIFIED, rdns: null, reason: 'NON_PUBLIC_IP' };
   let hostnames;
   try {
     hostnames = await dns.reverse(ip);
-  } catch {
-    return { verdict: VERDICTS.UNVERIFIED, rdns: null, reason: 'NO_PTR' };
+  } catch (err) {
+    // Every genuine crawler that publishes a reverse-DNS check has a PTR record,
+    // so "this IP has none" contradicts the claim. A timeout or SERVFAIL is not
+    // an answer and must not accuse anyone.
+    if (DEFINITE_NO_RECORD.has(err.code)) return { verdict: VERDICTS.SPOOFED, rdns: null, reason: 'NO_PTR' };
+    logger.debug({ ip, err: err.code ?? err.message }, 'reverse DNS inconclusive');
+    return { verdict: VERDICTS.UNVERIFIED, rdns: null, reason: 'DNS_ERROR' };
   }
-  if (!hostnames.length) return { verdict: VERDICTS.UNVERIFIED, rdns: null, reason: 'NO_PTR' };
+  if (!hostnames.length) return { verdict: VERDICTS.SPOOFED, rdns: null, reason: 'NO_PTR' };
 
   const regex = new RegExp(pattern, 'i');
   const match = hostnames.find(hostname => regex.test(hostname));
@@ -139,7 +161,14 @@ export function createVerifier() {
         result = { verdict: inRange ? VERDICTS.VERIFIED : VERDICTS.SPOOFED, rdns: null, reason: inRange ? null : 'IP_OUT_OF_RANGE' };
       }
     } else if (bot.verifyPattern) {
-      result = await verifyByReverseDns(ip, bot.verifyPattern);
+      // A published range list (Googlebot has one) settles most hits without a
+      // DNS round trip. Outside it is not proof of a fake — Google runs other
+      // crawlers from other lists — so reverse DNS still decides those.
+      if (bot.ipRangeUrl && !rangeCache.has(bot.key)) rangeCache.set(bot.key, await loadIpRanges(bot));
+      const ranges = bot.ipRangeUrl ? rangeCache.get(bot.key) : null;
+      result = ranges?.some(cidr => ipInCidr(ip, cidr))
+        ? { verdict: VERDICTS.VERIFIED, rdns: null, reason: null }
+        : await verifyByReverseDns(ip, bot.verifyPattern);
     } else {
       result = { verdict: VERDICTS.UNVERIFIED, rdns: null, reason: 'NO_PATTERN' };
     }

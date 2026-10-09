@@ -3,6 +3,15 @@
     "port": 7788,
     "host": "127.0.0.1"
   },
+  "llmsTxt": {
+    "enabled": true,
+    "maxBytes": 524288
+  },
+  "launcher": {
+    "openBrowser": true,
+    "readyTimeoutMs": 60000,
+    "pollIntervalMs": 500
+  },
   "bots": {
     "chromeVersion": "140.0.0.0"
   },
@@ -112,7 +121,19 @@
     "followLinks": false,
     "maxDepth": 5,
     "maxDiscovered": 50000,
-    "sameOriginOnly": true
+    "sameOriginOnly": true,
+    "respectRobots": true,
+    "followNofollow": false,
+    "include": [],
+    "exclude": [],
+    "ignoreQueryStrings": false,
+    "maxUrlLength": 2048,
+    "skipExtensions": [
+      ".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".svg", ".ico", ".bmp", ".tif", ".tiff",
+      ".mp4", ".webm", ".mov", ".avi", ".mp3", ".wav", ".ogg", ".m4a",
+      ".zip", ".gz", ".tar", ".rar", ".7z", ".dmg", ".exe", ".msi", ".apk",
+      ".woff", ".woff2", ".ttf", ".otf", ".eot", ".css", ".js", ".map"
+    ]
   },
   "verify": {
     "enabled": true,

@@ -63,6 +63,12 @@ export async function dashboardScreen({ params, navigate }) {
       ]),
       el('div', { class: 'row' }, [
         el('a', { class: 'btn', href: `#/scans/${scanId}/urls` }, ['URL explorer']),
+        el('a', {
+          class: 'btn',
+          href: `#/scans/${scanId}/data`,
+          title: 'Titles, meta descriptions, H1s, canonicals, status codes and more — one tab per field, with CSV export',
+        }, ['Data']),
+        el('a', { class: 'btn', href: `#/scans/${scanId}/ai` }, ['AI visibility']),
         el('a', { class: 'btn', href: `#/scans/${scanId}/structure` }, ['Site structure']),
         el('a', { class: 'btn', href: `#/scans/${scanId}/reports` }, ['Export']),
       ]),
@@ -115,8 +121,11 @@ export async function dashboardScreen({ params, navigate }) {
 
   // The fix list goes above the diagnostics: most people open this screen to
   // find out what to do, not to admire the distribution chart.
+  // Plain-English titles for the codes in the worst-URLs table below.
+  const titles = new Map();
   try {
     const plan = await api.actionPlan(scanId);
+    for (const task of plan?.tasks ?? []) titles.set(task.code, task.title);
     root.append(topFixesPanel(scanId, plan));
   } catch (err) {
     notifyError(err, 'Could not build the fix list');
@@ -139,7 +148,7 @@ export async function dashboardScreen({ params, navigate }) {
         label: 'Top problem',
         width: '220px',
         render: row => (row.topProblem
-          ? problemBadge(row.topProblem, severityOf(summary.topProblems, row.topProblem))
+          ? problemBadge(row.topProblem, severityOf(summary.topProblems, row.topProblem), { title: titles.get(row.topProblem) ?? null })
           : el('span', { class: 'dim' }, ['—'])),
       },
     ],

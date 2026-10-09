@@ -172,6 +172,9 @@ export const STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_res_scan_parity ON url_results(scan_id, parity_pct)`,
   `CREATE INDEX IF NOT EXISTS idx_res_title       ON url_results(scan_id, title)`,
   `CREATE INDEX IF NOT EXISTS idx_res_h1          ON url_results(scan_id, h1)`,
+  // Column views: duplicate-description and response-code filters.
+  `CREATE INDEX IF NOT EXISTS idx_res_desc        ON url_results(scan_id, meta_description)`,
+  `CREATE INDEX IF NOT EXISTS idx_res_status      ON url_results(scan_id, http_status)`,
 
   `CREATE TABLE IF NOT EXISTS category_scores (
      id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -411,4 +414,10 @@ export const ADDED_COLUMNS = [
   // byte-identical pages only; near-duplicates need estimated Jaccard over this.
   { table: 'url_graph', column: 'content_sketch', definition: 'TEXT' },
   { table: 'url_graph', column: 'near_duplicate_of', definition: 'INTEGER' },
+  // Link-following crawl frontier. Depth was held only in memory, so a resumed
+  // spider restarted every queued URL at depth 0 and crawled past maxDepth.
+  { table: 'urls', column: 'discovery_depth', definition: 'INTEGER' },
+  { table: 'urls', column: 'found_on_url_id', definition: 'INTEGER' },
+  // Parsed /llms.txt result per domain, for the AI-visibility report.
+  { table: 'domains', column: 'llms_txt_json', definition: 'TEXT' },
 ];

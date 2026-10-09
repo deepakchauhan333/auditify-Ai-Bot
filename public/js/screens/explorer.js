@@ -1,10 +1,12 @@
 import { el, fmt, debounce, createDisposer, copyToClipboard } from '../util.js';
 import { api } from '../api.js';
 import { createTable } from '../components/table.js';
-import { scoreChip, problemBadges, emptyState } from '../components/ui.js';
+import { scoreChip, problemBadges, notFoundState } from '../components/ui.js';
 import { openUrlDrawer } from './urlDetail.js';
 import { notify, notifyError } from '../components/toast.js';
 import { setActiveScan } from '../store.js';
+import { replaceHashQuery } from '../hashQuery.js';
+import { GLOSSARY } from '../present.js';
 
 const GRADES = ['excellent', 'good', 'needs-work', 'poor', 'critical'];
 const OUTCOMES = ['ok', 'blocked', 'blind', 'divergent', 'error'];
@@ -14,6 +16,9 @@ const OUTCOMES = ['ok', 'blocked', 'blind', 'divergent', 'error'];
  * without paging, which is what the virtualised renderer exists for.
  */
 const PAGE_SIZE = 1000;
+const FILTER_DEFAULTS = { search: '', grade: '', code: '', botKey: '', outcome: '', sort: 'score', dir: 'asc', page: 1 };
+/** Characters of badge text the Problems column holds before it overflows into `+n`. */
+const PROBLEM_BADGE_BUDGET = 38;
 
 /** S4 — URL explorer. */
 export async function explorerScreen({ params, query, navigate }) {
@@ -27,9 +32,9 @@ export async function explorerScreen({ params, query, navigate }) {
     code: query.code ?? '',
     botKey: query.botKey ?? '',
     outcome: query.outcome ?? '',
-    sort: query.sort ?? 'score',
-    dir: query.dir ?? 'asc',
-    page: 1,
+    sort: query.sort ?? FILTER_DEFAULTS.sort,
+    dir: query.dir ?? FILTER_DEFAULTS.dir,
+    page: Math.max(1, Number(query.page) || 1),
   };
 
   let total = 0;
@@ -39,16 +44,37 @@ export async function explorerScreen({ params, query, navigate }) {
   const chipRow = el('div', { class: 'filter-chips' });
   const bulkBar = el('div', { class: 'bulk-bar', hidden: true });
 
+  let scanMissing = false;
   const [problems, bots] = await Promise.all([
     api.problems(scanId).then(result => result.items).catch(() => []),
     api.bots({ enabled: 'true' }).then(result => result.items).catch(() => []),
+    api.scan(scanId).catch(err => {
+      if (err.status === 404) scanMissing = true;
+      else notifyError(err, 'Could not load this scan');
+    }),
   ]);
+
+  // "No URLs match these filters" for a scan that does not exist sends people
+  // off adjusting filters that were never the problem.
+  if (scanMissing) {
+    return {
+      el: el('div', { class: 'screen stack' }, [
+        el('h1', { class: 'page-title', text: 'URL explorer' }),
+        notFoundState(`There is no scan #${scanId}. It may have been deleted.`),
+      ]),
+      destroy: () => disposer.dispose(),
+      title: 'Scan not found',
+    };
+  }
+
+  const problemTitles = new Map(problems.map(problem => [problem.code, problem.title]));
 
   const searchInput = el('input', { class: 'input', type: 'search', placeholder: 'Filter by URL…', value: filters.search, id: 'explorer-search' });
   const gradeSelect = select('Any grade', GRADES.map(grade => ({ value: grade, label: grade })), filters.grade);
-  const codeSelect = select('Any problem', problems.map(p => ({ value: p.code, label: `${p.code} (${p.urlCount})` })), filters.code);
+  const codeSelect = select('Any problem', problems.map(p => ({ value: p.code, label: `${p.title ?? p.code} (${p.urlCount})` })), filters.code);
   const botSelect = select('Any bot', bots.map(bot => ({ value: bot.key, label: bot.name })), filters.botKey);
   const outcomeSelect = select('Any outcome', OUTCOMES.map(outcome => ({ value: outcome, label: outcome })), filters.outcome);
+  outcomeSelect.title = 'Filter by what a bot saw. ' + OUTCOMES.map(outcome => `${outcome}: ${GLOSSARY[outcome]}`).join(' ');
   const resetBtn = el('button', { class: 'btn btn--ghost btn--sm' }, ['Reset']);
 
   function select(placeholder, options, value) {
@@ -75,13 +101,14 @@ export async function explorerScreen({ params, query, navigate }) {
     onRowClick: row => openUrlDrawer(scanId, row.urlId),
     columns: [
       { key: 'score', label: 'Score', width: '72px', sortable: true, render: row => scoreChip(row.score, row.blocked) },
-      { key: 'url', label: 'URL', class: 'url mono ellipsis', sortable: true, title: row => row.url, render: row => row.url },
+      { key: 'url', label: 'URL', minWidth: 280, class: 'url mono ellipsis', sortable: true, title: row => row.url, render: row => row.url },
       { key: 'httpStatus', label: 'Status', width: '76px', align: 'right', render: row => (row.httpStatus ?? (row.error ?? '—')) },
       { key: 'ttfb', label: 'TTFB', width: '86px', align: 'right', sortable: true, render: row => fmt.ms(row.ttfbMs) },
       {
         key: 'words',
         label: 'Raw / rendered',
         width: '130px',
+        headerTitle: GLOSSARY.rawRendered,
         align: 'right',
         sortable: true,
         render: row => `${fmt.int(row.rawWords)} / ${fmt.int(row.renderedWords)}`,
@@ -90,6 +117,7 @@ export async function explorerScreen({ params, query, navigate }) {
         key: 'parity',
         label: 'Parity',
         width: '100px',
+        headerTitle: GLOSSARY.parity,
         align: 'right',
         sortable: true,
         render: row => el('span', {
@@ -101,6 +129,7 @@ export async function explorerScreen({ params, query, navigate }) {
         key: 'inlinks',
         label: 'Inlinks',
         width: '84px',
+        headerTitle: GLOSSARY.inlinks,
         align: 'right',
         sortable: true,
         title: row => (row.inlinks === 0 ? 'Orphan — nothing links here' : `${row.inlinksRaw} of them in raw HTML`),
@@ -113,13 +142,19 @@ export async function explorerScreen({ params, query, navigate }) {
         key: 'depth',
         label: 'Depth',
         width: '70px',
+        headerTitle: GLOSSARY.depth,
         align: 'right',
         sortable: true,
         title: () => 'Clicks from an entry point',
         render: row => (row.crawlDepth === null || row.crawlDepth === undefined ? '—' : String(row.crawlDepth)),
       },
-      { key: 'problems', label: 'Problems', width: '240px', render: row => problemBadges(row.problems) },
-      { key: 'botsOk', label: 'Bots ok', width: '80px', align: 'right', render: row => fmt.int(row.botsOk) },
+      {
+        key: 'problems',
+        label: 'Problems',
+        width: '280px',
+        render: row => problemBadges(row.problems, { budget: PROBLEM_BADGE_BUDGET, titles: problemTitles }),
+      },
+      { key: 'botsOk', label: 'Bots ok', width: '80px', align: 'right', headerTitle: GLOSSARY.botsOk, render: row => fmt.int(row.botsOk) },
     ],
     rows: [],
     emptyMessage: 'No URLs match these filters.',
@@ -144,7 +179,7 @@ export async function explorerScreen({ params, query, navigate }) {
     const active = [
       filters.search && ['search', filters.search],
       filters.grade && ['grade', filters.grade],
-      filters.code && ['code', filters.code],
+      filters.code && ['code', problemTitles.get(filters.code) ?? filters.code],
       filters.botKey && ['bot', filters.botKey],
       filters.outcome && ['outcome', filters.outcome],
     ].filter(Boolean);
@@ -171,6 +206,8 @@ export async function explorerScreen({ params, query, navigate }) {
   }
 
   async function load() {
+    // Reload, Back and a pasted link all reopen this exact view.
+    replaceHashQuery({ ...filters }, FILTER_DEFAULTS);
     try {
       const result = await api.urls(scanId, {
         page: filters.page,
@@ -198,11 +235,15 @@ export async function explorerScreen({ params, query, navigate }) {
     load();
   });
 
-  disposer.listen(searchInput, 'input', debounce(() => {
+  const searchChanged = debounce(() => {
     filters.search = searchInput.value.trim();
     filters.page = 1;
     load();
-  }, 200));
+  }, 200);
+  disposer.listen(searchInput, 'input', searchChanged);
+  // A keystroke just before navigating away must not fire into the next screen
+  // and rewrite its URL with this screen's filters.
+  disposer.add(() => searchChanged.cancel());
 
   for (const [node, key] of [[gradeSelect, 'grade'], [codeSelect, 'code'], [botSelect, 'botKey'], [outcomeSelect, 'outcome']]) {
     disposer.listen(node, 'change', () => {

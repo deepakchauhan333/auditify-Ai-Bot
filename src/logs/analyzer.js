@@ -148,8 +148,13 @@ export function buildLogSummary(analysisId) {
  */
 export function neverCrawled(analysisId, scanId, { limit = 500 } = {}) {
   const db = getDb();
+  // A scraper wearing Googlebot's user agent is not Googlebot visiting the page.
+  // Counting spoofed hits made pages look crawled that no real bot had touched.
   const hitPaths = new Set(
-    db.prepare('SELECT DISTINCT path FROM log_hits WHERE analysis_id = ?').all(analysisId).map(row => row.path),
+    db
+      .prepare("SELECT DISTINCT path FROM log_hits WHERE analysis_id = ? AND verified != 'spoofed'")
+      .all(analysisId)
+      .map(row => row.path),
   );
 
   const rows = db

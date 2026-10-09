@@ -6,6 +6,7 @@ import { createTable } from '../components/table.js';
 import { openUrlDrawer } from './urlDetail.js';
 import { notifyError } from '../components/toast.js';
 import { TOKENS, GRADE_COLORS, gradeOf } from '../tokens.js';
+import { GLOSSARY } from '../present.js';
 
 const VIEWS = [
   { id: 'tree', label: 'Folders' },
@@ -42,6 +43,18 @@ export async function structureScreen({ params, query, navigate }) {
 
   const view = VIEWS.some(entry => entry.id === query.view) ? query.view : 'tree';
   const path = query.path || '/';
+
+  let scan = null;
+  try {
+    scan = await api.scan(scanId);
+  } catch (err) {
+    notifyError(err, 'Could not load this scan');
+  }
+  // Without link following every supplied URL is its own entry point, so every
+  // depth is 0 — a number that reads as "perfectly shallow" but measured nothing.
+  const followedLinks = scan?.configJson?.crawl?.followLinks !== false;
+  const DEPTH_OFF_NOTE = 'Depth is measured when link following is on. This scan only checked the URLs it was given, so every page counts as an entry point and shows depth 0.';
+  const depthUnmeasured = depths => !followedLinks || (depths.length > 0 && depths.every(depth => depth === 0 || depth === null));
 
   // Tables own listeners and a scroll handler; every one built here has to be
   // released when the screen unmounts, not just the last one.
@@ -120,11 +133,13 @@ export async function structureScreen({ params, query, navigate }) {
         sub: 'nothing links to them',
         tone: totals.orphans ? TOKENS.warnHot : null,
       }),
-      metricCard({
-        label: 'Average depth',
-        value: totals.avgDepth === null ? '—' : fmt.num(totals.avgDepth, 1),
-        sub: 'clicks from an entry point',
-      }),
+      followedLinks
+        ? metricCard({
+          label: 'Average depth',
+          value: totals.avgDepth === null ? '—' : fmt.num(totals.avgDepth, 1),
+          sub: 'clicks from an entry point',
+        })
+        : metricCard({ label: 'Average depth', value: '—', sub: 'not measured — link following was off', hint: DEPTH_OFF_NOTE }),
     );
 
     crumbs.replaceChildren(...structure.breadcrumbs.flatMap((crumb, index) => {
@@ -181,12 +196,15 @@ export async function structureScreen({ params, query, navigate }) {
           {
             key: 'csrOnly',
             label: 'AI-blind',
+            headerTitle: 'Pages whose content only appears after JavaScript runs — AI crawlers see them as empty.',
             width: '84px',
             align: 'right',
             render: row => el('span', { style: row.csrOnly ? `color:${TOKENS.tierRaw}` : null, text: fmt.int(row.csrOnly) }),
           },
-          { key: 'avgDepth', label: 'Depth', width: '70px', align: 'right', render: row => (row.avgDepth === null ? '—' : fmt.num(row.avgDepth, 1)) },
-        ],
+          followedLinks
+            ? { key: 'avgDepth', label: 'Depth', width: '70px', align: 'right', headerTitle: GLOSSARY.depth, render: row => (row.avgDepth === null ? '—' : fmt.num(row.avgDepth, 1)) }
+            : null,
+        ].filter(Boolean),
       }))));
     }
 
@@ -212,16 +230,19 @@ export async function structureScreen({ params, query, navigate }) {
           align: 'right',
           render: row => el('span', { style: row.inlinks === 0 ? `color:${TOKENS.warnHot}` : null, text: row.inlinks ?? '—' }),
         },
-        { key: 'crawlDepth', label: 'Depth', width: '70px', align: 'right', render: row => row.crawlDepth ?? '—' },
+        followedLinks
+          ? { key: 'crawlDepth', label: 'Depth', width: '70px', align: 'right', headerTitle: GLOSSARY.depth, render: row => row.crawlDepth ?? '—' }
+          : null,
         {
           key: 'linkScore',
           label: 'Link score',
           width: '92px',
           align: 'right',
+          headerTitle: GLOSSARY.linkScore,
           render: row => (row.linkScore === null || row.linkScore === undefined ? '—' : fmt.num(row.linkScore, 1)),
         },
         { key: 'issues', label: 'Issues', width: '74px', align: 'right', render: row => fmt.int(row.issues) },
-      ],
+      ].filter(Boolean),
     }))));
 
     body.replaceChildren(...sections);
@@ -235,23 +256,40 @@ export async function structureScreen({ params, query, navigate }) {
       metricCard({ label: 'Orphans', value: fmt.int(totals.orphans), sub: 'no inbound links', tone: totals.orphans ? TOKENS.warnHot : null }),
       metricCard({ label: 'Unreachable', value: fmt.int(totals.unreachable), sub: 'no path from an entry point', tone: totals.unreachable ? TOKENS.bad : null }),
       metricCard({ label: 'Duplicate URLs', value: fmt.int(totals.duplicateUrls), sub: 'identical readable text' }),
-      metricCard({ label: 'Deepest page', value: totals.maxDepth === null ? '—' : String(totals.maxDepth), sub: 'clicks from an entry point' }),
+      followedLinks
+        ? metricCard({ label: 'Deepest page', value: totals.maxDepth === null ? '—' : String(totals.maxDepth), sub: 'clicks from an entry point' })
+        : metricCard({ label: 'Deepest page', value: '—', sub: 'not measured — link following was off', hint: DEPTH_OFF_NOTE }),
     );
   }
 
+  function depthOffPanel() {
+    return panel('Crawl depth was not measured', el('div', { class: 'stack' }, [
+      note(DEPTH_OFF_NOTE),
+      note('Turn on link following (crawl.followLinks) and re-run the scan to see how many clicks each page sits from the home page.'),
+    ]));
+  }
+
   function renderOrphans(data) {
+    const depthKnown = !depthUnmeasured(data.orphans.map(row => row.crawlDepth));
     body.replaceChildren(panel(`Orphan pages (${fmt.int(data.orphans.length)})`, el('div', { class: 'stack' }, [
       note('Nothing on the site links to these. A crawler that follows links never arrives, and they receive no internal link signal — being in the sitemap is not a substitute.'),
+      followedLinks
+        ? null
+        : note('Link following was off, so only links between the URLs you supplied were seen. A page listed here may still be linked from a page this scan never fetched.'),
       urlTable('Orphan pages', data.orphans, [
         scoreColumn,
         pathColumn,
-        { key: 'crawlDepth', label: 'Depth', width: '70px', align: 'right', render: row => row.crawlDepth ?? '—' },
+        depthKnown ? { key: 'crawlDepth', label: 'Depth', width: '70px', align: 'right', render: row => row.crawlDepth ?? '—' } : null,
         { key: 'issues', label: 'Issues', width: '74px', align: 'right', render: row => fmt.int(row.issues) },
-      ], 'No orphans — every crawled page is linked from somewhere.'),
-    ])));
+      ].filter(Boolean), 'No orphans — every crawled page is linked from somewhere.'),
+    ].filter(Boolean))));
   }
 
   function renderDepth(data) {
+    if (depthUnmeasured(data.depthDistribution.flatMap(row => (row.urls ? [row.depth] : [])))) {
+      body.replaceChildren(depthOffPanel());
+      return;
+    }
     const max = Math.max(1, ...data.depthDistribution.map(row => row.urls));
     const histogram = el('div', { class: 'depth-histogram' }, data.depthDistribution.map(row => el('div', { class: 'depth-row' }, [
       el('span', { class: 'depth-label mono', text: `${row.depth} click${row.depth === 1 ? '' : 's'}` }),
@@ -339,7 +377,7 @@ export async function structureScreen({ params, query, navigate }) {
     body.replaceChildren(panel('Strongest pages by internal link score', el('div', { class: 'stack' }, [
       note('PageRank over your own internal links, 0–100 relative to your strongest page. This is which pages your site promotes — it says nothing about external authority, which no free source provides.'),
       urlTable('Most linked pages', data.mostLinked, [
-        { key: 'linkScore', label: 'Link score', width: '100px', align: 'right', render: row => fmt.num(row.linkScore, 1) },
+        { key: 'linkScore', label: 'Link score', width: '100px', align: 'right', headerTitle: GLOSSARY.linkScore, render: row => fmt.num(row.linkScore, 1) },
         scoreColumn,
         pathColumn,
         { key: 'inlinks', label: 'Inlinks', width: '78px', align: 'right', render: row => row.inlinks ?? '—' },

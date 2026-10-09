@@ -4,34 +4,31 @@ import { emptyState, panel } from '../components/ui.js';
 import { notify, notifyError } from '../components/toast.js';
 import { setActiveScan } from '../store.js';
 
+// No size estimates: per-URL guesses ran 2-8x under the real files, and a
+// wrong number is worse than none.
 const EXPORTS = [
   {
     kind: 'pdf', label: 'PDF report', badge: 'For sharing',
     detail: 'Printed from the HTML report — scores, bot matrix and the full action plan',
-    bytesPerUrl: 700, base: 220000,
   },
   {
     kind: 'issues.csv', label: 'Every issue (CSV)', badge: 'One row per finding',
     detail: 'Severity, URL, what we found and the numbered fix — the list you hand over',
-    bytesPerUrl: 900, base: 2000,
   },
   {
     kind: 'tasks.csv', label: 'Action plan (CSV)', badge: 'For your devs',
     detail: 'One row per task: what, why, numbered fix, affected URLs, search link',
-    bytesPerUrl: 0, base: 24000,
   },
   {
     kind: 'md', label: 'Action plan (Markdown)', badge: 'For Jira / Slack',
     detail: 'Paste straight into a ticket or a PR description',
-    bytesPerUrl: 0, base: 18000,
   },
   {
     kind: 'html', label: 'Standalone HTML', detail: 'Self-contained, opens offline with no server',
-    bytesPerUrl: 900, base: 260000,
   },
-  { kind: 'csv', label: 'URLs (CSV)', detail: 'One row per URL, 36 columns', bytesPerUrl: 420 },
-  { kind: 'bots.csv', label: 'Bot matrix (CSV)', detail: 'One row per URL × bot', bytesPerUrl: 190 },
-  { kind: 'json', label: 'Full JSON', detail: 'Every detail payload, nested', bytesPerUrl: 6800 },
+  { kind: 'csv', label: 'URLs (CSV)', detail: 'One row per URL, 36 columns' },
+  { kind: 'bots.csv', label: 'Bot matrix (CSV)', detail: 'One row per URL × bot' },
+  { kind: 'json', label: 'Full JSON', detail: 'Every detail payload, nested' },
 ];
 
 /** S8 — Reports and exports. */
@@ -41,32 +38,33 @@ export async function reportsScreen({ params }) {
   setActiveScan(scanId);
 
   let scan;
-  let summary;
+  let settings = null;
   try {
-    [scan, summary] = await Promise.all([api.scan(scanId), api.summary(scanId)]);
+    [scan, settings] = await Promise.all([
+      api.scan(scanId),
+      api.settings().catch(err => {
+        notifyError(err, 'Could not read whether PageSpeed is enabled');
+        return null;
+      }),
+    ]);
   } catch (err) {
     notifyError(err, 'Could not load this scan');
     return { el: emptyState('That scan could not be loaded.'), destroy: () => disposer.dispose(), title: 'Reports' };
   }
 
   const urlCount = scan.urlDone || scan.urlTotal || 0;
-  const botCount = summary?.botMatrix?.length ?? 0;
 
-  const exportCards = EXPORTS.map(entry => {
-    const estimate = (entry.base ?? 0) + urlCount * entry.bytesPerUrl * (entry.kind === 'bots.csv' ? Math.max(1, botCount) / 6 : 1);
-    return el('a', {
-      class: 'export-card',
-      href: api.exportUrl(scanId, entry.kind),
-      download: '',
-    }, [
-      el('span', { class: 'export-head' }, [
-        el('span', { class: 'export-label', text: entry.label }),
-        entry.badge ? el('em', { class: 'export-badge', text: entry.badge }) : null,
-      ]),
-      el('span', { class: 'export-detail dim', text: entry.detail }),
-      el('span', { class: 'export-size mono dim', text: `~${fmt.bytes(estimate)}` }),
-    ]);
-  });
+  const exportCards = EXPORTS.map(entry => el('a', {
+    class: 'export-card',
+    href: api.exportUrl(scanId, entry.kind),
+    download: '',
+  }, [
+    el('span', { class: 'export-head' }, [
+      el('span', { class: 'export-label', text: entry.label }),
+      entry.badge ? el('em', { class: 'export-badge', text: entry.badge }) : null,
+    ]),
+    el('span', { class: 'export-detail dim', text: entry.detail }),
+  ]));
 
   const rescoreBtn = el('button', { class: 'btn' }, ['Rescore with current weights']);
   disposer.listen(rescoreBtn, 'click', async () => {
@@ -84,7 +82,16 @@ export async function reportsScreen({ params }) {
     }
   });
 
-  const psiBtn = el('button', { class: 'btn btn--ghost' }, ['Fetch Core Web Vitals (PageSpeed)']);
+  // Off is the default. Offering the button anyway just produced a server error.
+  const psiEnabled = settings?.config?.psi?.enabled === true;
+  const psiBtn = el('button', {
+    class: 'btn btn--ghost',
+    disabled: !psiEnabled,
+    title: psiEnabled ? 'Fetch Core Web Vitals for up to 25 URLs' : 'Enable PageSpeed in Settings → Safety first',
+  }, ['Fetch Core Web Vitals (PageSpeed)']);
+  const psiHint = psiEnabled
+    ? null
+    : el('span', { class: 'dim micro' }, ['PageSpeed is off. ', el('a', { href: '#/settings' }, ['Enable PageSpeed in Settings']), ' to fetch Core Web Vitals.']);
   disposer.listen(psiBtn, 'click', async () => {
     psiBtn.disabled = true;
     try {
@@ -93,7 +100,7 @@ export async function reportsScreen({ params }) {
     } catch (err) {
       notifyError(err, 'PageSpeed enrichment is off or unavailable');
     } finally {
-      psiBtn.disabled = false;
+      psiBtn.disabled = !psiEnabled;
     }
   });
 
@@ -108,7 +115,7 @@ export async function reportsScreen({ params }) {
 
     panel('Export', el('div', { class: 'export-grid' }, exportCards)),
 
-    panel('Actions', el('div', { class: 'row row-gap-4' }, [rescoreBtn, psiBtn])),
+    panel('Actions', el('div', { class: 'row row-gap-4 report-actions' }, [rescoreBtn, psiBtn, psiHint])),
 
     panel('About these exports', el('div', { class: 'stack' }, [
       el('p', { class: 'dim', text: 'The standalone HTML report inlines its CSS, its charting library and its data. It opens from the filesystem with the network disabled — nothing in it reaches out.' }),

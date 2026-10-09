@@ -5,6 +5,23 @@ const botsInTier = (bots, tier) => bots.filter(bot => bot.tier === tier).map(bot
 const keys = bots => bots.map(bot => bot.botKey);
 
 /**
+ * Names the blocked bots, because "robots.txt blocks this URL" without saying
+ * for whom reads as "blocked for everyone". The rule shown is the one that
+ * blocked the listed bots — showing the page-level Googlebot `Allow: /` as the
+ * reason GPTBot was blocked is worse than showing nothing.
+ */
+function blockEvidence(blocked, pageRule, googlebotBlocked) {
+  const rules = [...new Set(blocked.map(bot => bot.matchedRule).filter(Boolean))];
+  return {
+    blockedFor: blocked.map(bot => bot.name ?? bot.botKey),
+    matchedRule: pageRule ?? rules[0] ?? null,
+    rules,
+    botCount: blocked.length,
+    googlebotBlocked,
+  };
+}
+
+/**
  * Each detector returns evidence when it fires, or null. `checks` lists the
  * check ids whose lost points are attributed to this problem — severity drives
  * sort order and colour, never point loss, so the two stay decoupled and the
@@ -17,21 +34,22 @@ export const DETECTORS = [
     detect: facts => {
       const blocked = botsWithFlag(facts, FLAGS.ROBOTS_DISALLOW);
       const pageDisallowed = facts.robots?.verdict === 'disallowed';
-      if (!blocked.length && !pageDisallowed) return null;
-
-      // The rule that actually blocked the listed bots — not the page-level
-      // Googlebot verdict. Showing `Allow: /` as the reason GPTBot was blocked
-      // is worse than showing nothing.
-      const rules = [...new Set(blocked.map(bot => bot.matchedRule).filter(Boolean))];
-      return {
-        evidence: {
-          matchedRule: pageDisallowed ? facts.robots.matchedRule : (rules[0] ?? null),
-          rules,
-          botCount: blocked.length,
-          googlebotBlocked: pageDisallowed,
-        },
-        bots: keys(blocked),
-      };
+      // Critical means a search engine cannot crawl the page. A site that only
+      // turns away GPTBot used to get this on every URL, with copy saying
+      // nothing else mattered — AI_CRAWLERS_BLOCKED covers that case instead.
+      if (!pageDisallowed && !blocked.some(bot => bot.tier === 'search')) return null;
+      return { evidence: blockEvidence(blocked, pageDisallowed ? facts.robots.matchedRule : null, pageDisallowed), bots: keys(blocked) };
+    },
+  },
+  {
+    code: 'AI_CRAWLERS_BLOCKED',
+    checks: [],
+    advisory: true,
+    detect: facts => {
+      const blocked = botsWithFlag(facts, FLAGS.ROBOTS_DISALLOW);
+      const searchBlocked = facts.robots?.verdict === 'disallowed' || blocked.some(bot => bot.tier === 'search');
+      if (!blocked.length || searchBlocked) return null;
+      return { evidence: blockEvidence(blocked, null, false), bots: keys(blocked) };
     },
   },
   {
@@ -251,6 +269,15 @@ export const DETECTORS = [
     checks: [],
     detect: facts =>
       facts.duplicates?.h1 ? { evidence: { h1: facts.raw?.h1, sharedWith: facts.duplicates.h1Count ?? null } } : null,
+  },
+  {
+    code: 'DUPLICATE_META_DESC',
+    checks: [],
+    advisory: true,
+    detect: facts =>
+      facts.duplicates?.metaDescription
+        ? { evidence: { metaDescription: facts.raw?.metaDescription, sharedWith: facts.duplicates.metaDescriptionCount ?? null } }
+        : null,
   },
   {
     code: 'MIXED_CONTENT',

@@ -72,7 +72,13 @@ export function detectSoft404({
     }
   }
 
-  return { isSoft404: reasons.length >= 2, reasons };
+  // Structural signals only corroborate. A real article whose links all sit in
+  // the nav and whose canonical points at the homepage tripped two of them and
+  // was reported as "not found", which is how 11 of 30 normal fixture pages got
+  // flagged. Google's own soft-404 call is about the content, so one content
+  // signal is required.
+  const contentSignal = reasons.includes('NOT_FOUND_PHRASE') || reasons.includes('VERY_LOW_WORD_COUNT');
+  return { isSoft404: contentSignal && reasons.length >= 2, reasons };
 }
 
 /** Status codes that mean the bot was refused rather than served. */

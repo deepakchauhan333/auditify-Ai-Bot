@@ -1,0 +1,96 @@
+/* theme-ahrefs.css — light, Ahrefs-style skin layered over the dark console.
+   Loaded after screens.css. Delete its <link> in index.html to go back. */
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces — light grey page, white cards */
+  --bg-0:        #F4F5F7;
+  --bg-1:        #FFFFFF;
+  --bg-2:        #FFFFFF;
+  --bg-3:        #F0F2F5;
+  --bg-4:        #E6E9EE;
+
+  --line:        #E1E4E8;
+  --line-strong: #CDD2D9;
+  --line-faint:  #EEF0F3;
+
+  --fg-0:        #1D2433;
+  --fg-1:        #5C6573;
+  --fg-2:        #8A93A0;
+  --fg-3:        #B7BEC8;
+
+  --ok:          #1FA35C;
+  --ok-dim:      #7DB83A;
+  --warn:        #E8A317;
+  --warn-hot:    #F07F1A;
+  --bad:         #E5383B;
+  --crit:        #C2185B;
+
+  --tier-render:  #1F6FEB;
+  --tier-partial: #E8A317;
+  --tier-raw:     #EF5A5A;
+
+  --accent:      #1F6FEB;
+  --accent-dim:  #9DBEF5;
+  --accent-bg:   rgba(31, 111, 235, 0.08);
+  --focus-ring:  rgba(31, 111, 235, 0.35);
+
+  --ok-bg:       rgba(31, 163, 92, 0.10);
+  --warn-bg:     rgba(232, 163, 23, 0.12);
+  --bad-bg:      rgba(229, 56, 59, 0.10);
+  --crit-bg:     rgba(194, 24, 91, 0.10);
+
+  --brand:       #FF8800;
+  --chrome:      #1B2230;
+  --chrome-fg:   #FFFFFF;
+  --chrome-fg-dim: rgba(255, 255, 255, 0.75);
+  --bg-subtle:   #FAFBFC;
+  --on-accent:   #FFFFFF;
+  --accent-hover: #1A5FCC;
+  --card-shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+
+  --font-ui:   -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-mono: var(--font-ui);
+
+  --r-sm: 4px;
+  --r-md: 8px;
+}
+
+code, kbd, pre, textarea.input { font-family: 'Cascadia Mono', Consolas, monospace; }
+
+/* Dark top strip: the sidebar's logo block and the topbar read as one bar */
+.topbar { background: var(--chrome); border-bottom-color: var(--chrome); }
+.topbar .crumb, .topbar .live-text, .topbar { color: var(--chrome-fg-dim); }
+.topbar .crumb:hover { color: var(--chrome-fg); }
+.sidebar-logo { background: var(--chrome); color: var(--chrome-fg); height: var(--topbar-h); border-bottom: 0; }
+.logo-mark { background: var(--brand); border-color: var(--brand); border-radius: var(--r-sm); box-shadow: none; }
+
+/* Compact left nav */
+.sidebar { background: var(--bg-subtle); }
+.nav { align-content: start; }
+.nav-item { color: var(--fg-1); border-radius: var(--r-sm); }
+.nav-item:hover { background: var(--bg-3); }
+.nav-item.is-active { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+
+/* Cards with a soft shadow instead of heavy borders */
+.panel, .metric-card, .scan-card {
+  box-shadow: var(--card-shadow);
+}
+.metric-value { font: 700 32px/1.1 var(--font-ui); letter-spacing: -0.02em; }
+.card-label { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--fg-1); }
+
+/* Buttons: white secondary, blue primary with white text. The :not() chain
+   keeps the variants' own backgrounds — a bare .btn rule here would win on
+   source order and turn primary buttons white-on-white. */
+.btn:not(.btn--primary):not(.btn--danger):not(.btn--ghost) { background: var(--bg-1); }
+.btn--primary { color: var(--on-accent); }
+.btn--primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+/* Tables: blue URLs, sentence-case headers */
+.dt thead th { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--fg-1); background: var(--bg-subtle); }
+.dt td.url { color: var(--accent); font-size: 13px; }
+
+/* Small helper text: the console used tracked mono caps here; in a sans UI
+   the same 500 weight at 11px reads as cramped bold. */
+.micro { font-size: 12px; font-weight: 400; letter-spacing: 0; }

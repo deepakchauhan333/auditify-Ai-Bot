@@ -2,6 +2,17 @@ import { el, createDisposer } from '../util.js';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
+/** Close handles for every drawer on screen, so a route change can dismiss them. */
+const openDrawers = new Set();
+
+/**
+ * A drawer belongs to the screen that opened it. Left open across a route
+ * change it sat over the next screen, still describing a URL from the last one.
+ */
+export function closeAllDrawers() {
+  for (const close of [...openDrawers]) close({ restoreFocus: false });
+}
+
 /**
  * Right-slide overlay. Focus is trapped, Esc closes, and focus returns to the
  * element that opened it. Slides with transform, never `right:`, so a 1000-row
@@ -21,16 +32,20 @@ export function openDrawer({ title, subtitle = null, header = null, body, onClos
 
   const backdrop = el('div', { class: 'drawer-backdrop' });
 
-  function close() {
+  function close({ restoreFocus = true } = {}) {
+    if (!openDrawers.has(close)) return;
+    openDrawers.delete(close);
     disposer.dispose();
     backdrop.remove();
     panel.remove();
-    document.body.classList.remove('has-drawer');
-    opener?.focus?.();
+    if (!openDrawers.size) document.body.classList.remove('has-drawer');
+    // After a route change the opener has been torn down with its screen.
+    if (restoreFocus && opener?.isConnected) opener.focus();
     onClose?.();
   }
+  openDrawers.add(close);
 
-  const closeButton = el('button', { class: 'btn btn--ghost drawer-close', 'aria-label': 'Close details', onclick: close }, ['×']);
+  const closeButton = el('button', { class: 'btn btn--ghost drawer-close', 'aria-label': 'Close details', onclick: () => close() }, ['×']);
 
   panel.append(
     el('header', { class: 'drawer-head' }, [
@@ -44,7 +59,7 @@ export function openDrawer({ title, subtitle = null, header = null, body, onClos
     el('div', { class: 'drawer-body' }, [].concat(body)),
   );
 
-  disposer.listen(backdrop, 'click', close);
+  disposer.listen(backdrop, 'click', () => close());
   disposer.listen(document, 'keydown', event => {
     if (event.key === 'Escape') {
       event.stopPropagation();
@@ -72,7 +87,7 @@ export function openDrawer({ title, subtitle = null, header = null, body, onClos
   // trap and strands keyboard users behind the backdrop.
   closeButton.focus();
 
-  return { close, el: panel };
+  return { close: () => close(), el: panel };
 }
 
 /** Collapsible section whose open/closed state persists across sessions. */

@@ -2,6 +2,7 @@ import { getScan } from '../db/queries/scans.js';
 import { allUrls, listDomains } from '../db/queries/urls.js';
 import { scanSummary, urlDetail, problemsReport } from './payloads.js';
 import { buildActionPlan } from './actionPlan.js';
+import { aiVisibilityReport } from './aiVisibility.js';
 
 /** Full nested dump: scan + summary + every URL detail payload. */
 export function buildJsonReport(scanId) {
@@ -31,6 +32,7 @@ export function buildJsonReport(scanId) {
     },
     summary: scanSummary(scanId),
     actionPlan: buildActionPlan(scanId),
+    aiVisibility: aiVisibilityReport(scanId),
     problems: problemsReport(scanId),
     domains: listDomains(scanId).map(row => ({
       domain: row.domain,

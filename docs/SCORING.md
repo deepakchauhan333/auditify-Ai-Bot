@@ -231,7 +231,7 @@ retuned without rewriting the taxonomy.
 
 | Code | Trigger | Why it matters | Fix |
 |---|---|---|---|
-| `ROBOTS_DISALLOW` | robots.txt blocks the URL for a bot | Bot never requests the page at all | Remove or narrow the `Disallow` rule |
+| `ROBOTS_DISALLOW` | robots.txt blocks the URL for Googlebot or another search-tier bot | The search engine never requests the page at all | Remove or narrow the `Disallow` rule |
 | `NOINDEX` | meta robots or `X-Robots-Tag` contains noindex | Crawled but never indexed | Remove the directive |
 | `CSS_BLOCKED` | ≥1 stylesheet disallowed or 4xx for Googlebot | Googlebot renders an unstyled page; layout-dependent content and mobile-friendliness break | Allow the asset path in robots.txt |
 | `JS_BLOCKED` | ≥1 script disallowed or 4xx for Googlebot | Googlebot cannot execute the app; rendered DOM will be empty | Allow `/_next/`, `/static/`, `/assets/` |
@@ -258,6 +258,7 @@ retuned without rewriting the taxonomy.
 
 | Code | Trigger | Fix |
 |---|---|---|
+| `AI_CRAWLERS_BLOCKED` | robots.txt blocks only AI or social bots; every search bot is allowed. Zero points — often deliberate | Keep it if intended; otherwise allow the answer and live-fetch crawlers |
 | `REDIRECT_CHAIN` | 2+ hops | Point the first redirect at the final URL |
 | `CANONICAL_MISMATCH` | Canonical points elsewhere on the same host | Verify this is intentional |
 | `CANONICAL_CROSS_DOMAIN` | Canonical points off-host | Usually a template bug |

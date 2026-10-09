@@ -4,6 +4,10 @@ import { createBotMatrix, createMatrixGrid } from '../components/matrix.js';
 import { emptyState, panel } from '../components/ui.js';
 import { notifyError } from '../components/toast.js';
 import { prefs, setActiveScan } from '../store.js';
+import { openUrlDrawer } from './urlDetail.js';
+
+/** URLs per bot drawn in the grid; beyond this the grid is wider than it is useful. */
+const GRID_URL_LIMIT = 2000;
 
 /** S6 — Bot matrix, with a summary view and a bots × URLs heatmap. */
 export async function botMatrixScreen({ params, navigate }) {
@@ -59,13 +63,15 @@ export async function botMatrixScreen({ params, navigate }) {
       // Sequential rather than parallel: 38 concurrent queries would stall the
       // orchestrator's writes on a running scan.
       for (const row of summary.botMatrix) {
-        const result = await api.matrix(scanId, { botKey: row.botKey, limit: 2000 });
+        const result = await api.matrix(scanId, { botKey: row.botKey, limit: GRID_URL_LIMIT });
         cells.set(row.botKey, result.items);
       }
       view = createMatrixGrid({
         bots: summary.botMatrix,
         cells,
-        onCellClick: urlId => navigate(`/scans/${scanId}/urls?search=${encodeURIComponent(String(urlId))}`),
+        // The cell is one URL, so it opens that URL — searching the explorer for
+        // a numeric id matched nothing.
+        onCellClick: urlId => openUrlDrawer(scanId, urlId),
       });
       body.replaceChildren(view.el);
     } catch (err) {

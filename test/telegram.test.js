@@ -280,10 +280,12 @@ describe('the integrations API', () => {
     expect(JSON.stringify(response.body)).not.toContain(TOKEN);
   });
 
-  it('ignores a telegram patch sent to the settings endpoint', async () => {
+  it('refuses a telegram patch sent to the settings endpoint', async () => {
     // A client that read '<set>' back must not be able to write it in as the
-    // real token.
-    await request(app).put('/api/settings').send({ telegram: { botToken: '<set>' } }).expect(200);
+    // real token. Refused outright rather than silently dropped, so the client
+    // is not told its change was saved.
+    const refused = await request(app).put('/api/settings').send({ telegram: { botToken: '<set>' } }).expect(400);
+    expect(refused.body.error.code).toBe('SETTING_LOCKED');
     const response = await request(app).get('/api/integrations/telegram').expect(200);
     expect(response.body.hasToken).toBe(true);
   });

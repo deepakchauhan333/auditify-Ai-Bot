@@ -4,7 +4,9 @@ import { createScan, setUrlTotal, getScan } from '../db/queries/scans.js';
 import { insertUrls, countUrls, primaryDomain } from '../db/queries/urls.js';
 import { CONTROL_BOT_KEY } from '../bots/registry.js';
 import { getWeights } from '../scoring/weights.js';
-import { getConfig, mergeConfig } from '../config.js';
+import {
+  getConfig, mergeConfig, clampConfig, validatePatch, validateSettings, ConfigError, SCAN_OVERRIDE_SECTIONS,
+} from '../config.js';
 import { logger } from '../util/logger.js';
 
 export const MODES = new Set(['quick', 'standard', 'deep']);
@@ -72,8 +74,16 @@ export function prepareScan({
 } = {}) {
   if (!MODES.has(mode)) throw new ScanSetupError('INVALID_MODE', `mode must be one of ${[...MODES].join(', ')}`);
 
-  const baseConfig = getConfig();
-  const merged = mergeConfig(baseConfig, overrides ?? {});
+  try {
+    validatePatch(overrides ?? {}, { allowedSections: SCAN_OVERRIDE_SECTIONS });
+    validateSettings(overrides ?? {});
+  } catch (err) {
+    if (err instanceof ConfigError) throw new ScanSetupError(err.code, err.message, err.details);
+    throw err;
+  }
+  // Clamped as well as validated: the guardrails apply to what the scan
+  // actually runs with, not just to what a well-behaved client sends.
+  const { config: merged } = clampConfig(mergeConfig(getConfig(), overrides ?? {}));
 
   // The ownership acknowledgement is a server-side check, not just a UI checkbox.
   if (merged.safety.requireOwnershipAck && ownershipAck !== true) {
@@ -82,6 +92,10 @@ export function prepareScan({
 
   // Accepts the pasted text as well as an array, so the browser can hand over
   // what the user typed instead of a 10,000-entry list it round-tripped first.
+  if (typeof urls !== 'string' && !(Array.isArray(urls) && urls.every(entry => typeof entry === 'string'))) {
+    throw new ScanSetupError('INVALID_VALUE', 'urls must be text or a list of URL strings');
+  }
+  if (name !== null && typeof name !== 'string') throw new ScanSetupError('INVALID_VALUE', 'name must be text');
   const validation = validateUrlList(typeof urls === 'string' ? parseUrlList(urls) : urls);
   if (!validation.valid.length) {
     throw new ScanSetupError('NO_VALID_URLS', 'no valid URLs were supplied', { invalid: validation.invalid.slice(0, 20) });

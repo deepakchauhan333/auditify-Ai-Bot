@@ -169,6 +169,17 @@ export function isSameHost(a, b) {
   }
 }
 
+/** One registrable domain: www.example.com and blog.example.com are the same site. */
+export function isSameSite(a, b) {
+  try {
+    return registrableDomain(a) === registrableDomain(b);
+  } catch (err) {
+    // An unparseable URL belongs to no site; parseUrl throws InvalidUrlError for it.
+    if (err instanceof InvalidUrlError) return false;
+    throw err;
+  }
+}
+
 /** Third party = different registrable domain, which is what robots.txt scope follows. */
 export function isThirdParty(resourceUrl, pageUrl) {
   try {

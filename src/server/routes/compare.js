@@ -95,8 +95,11 @@ compareRouter.post('/', (req, res) => {
     .sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta));
 
   res.json({
-    scanA: { id: scanA.id, name: scanA.name, avgScore: scanA.avgScore, finishedAt: scanA.finishedAt },
-    scanB: { id: scanB.id, name: scanB.name, avgScore: scanB.avgScore, finishedAt: scanB.finishedAt },
+    scanA: { id: scanA.id, name: scanA.name, mode: scanA.mode, avgScore: scanA.avgScore, finishedAt: scanA.finishedAt },
+    scanB: { id: scanB.id, name: scanB.name, mode: scanB.mode, avgScore: scanB.avgScore, finishedAt: scanB.finishedAt },
+    // Quick mode does not render, so its scores are not comparable with a
+    // standard or deep scan of the same site: "14 improved" with no change made.
+    modeMismatch: scanA.mode !== scanB.mode,
     avgScoreDelta:
       scanA.avgScore === null || scanB.avgScore === null ? null : Number((scanB.avgScore - scanA.avgScore).toFixed(2)),
     urls: { improved, regressed, unchanged, added: added.length, removed: removed.length },

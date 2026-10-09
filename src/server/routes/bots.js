@@ -5,6 +5,40 @@ import { badRequest, conflict, notFoundError, asyncRoute } from '../middleware.j
 
 const TIERS = new Set(['search', 'ai', 'social', 'control']);
 const IMMUTABLE = ['key', 'tier', 'company'];
+const RENDER_ENGINES = new Set(['chromium', 'partial', 'none']);
+const PROBE_MODES = new Set(['http', 'robots-only']);
+
+const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const nonEmptyText = value => typeof value === 'string' && value.trim() !== '';
+
+/**
+ * Type rules for bot fields. Without them `enabled: "nope"` was coerced to true
+ * and a bad renderEngine reached SQLite's CHECK constraint as a 500.
+ */
+const FIELD_RULES = {
+  enabled: [v => typeof v === 'boolean', 'true or false'],
+  isCore: [v => typeof v === 'boolean', 'true or false'],
+  mobile: [v => typeof v === 'boolean', 'true or false'],
+  rendersJs: [v => v === null || typeof v === 'boolean', 'true, false or null'],
+  uaString: [nonEmptyText, 'a non-empty user-agent string'],
+  robotsToken: [nonEmptyText, 'a non-empty robots.txt token'],
+  renderEngine: [v => RENDER_ENGINES.has(v), `one of ${[...RENDER_ENGINES].join(', ')}`],
+  probeMode: [v => PROBE_MODES.has(v), `one of ${[...PROBE_MODES].join(', ')}`],
+  sortOrder: [v => Number.isInteger(v) && v >= 0, 'a whole number of 0 or more'],
+  notes: [v => v === null || typeof v === 'string', 'text or null'],
+  robotsCompliance: [v => v === null || typeof v === 'string', 'text or null'],
+  extraHeaders: [v => isPlainObject(v) && Object.values(v).every(h => typeof h === 'string'), 'an object of header strings'],
+};
+
+function validateBotFields(body) {
+  if (!isPlainObject(body)) throw badRequest('INVALID_VALUE', 'body must be a JSON object');
+  for (const [field, value] of Object.entries(body)) {
+    const rule = FIELD_RULES[field];
+    if (rule && value !== undefined && !rule[0](value)) {
+      throw badRequest('INVALID_VALUE', `${field} must be ${rule[1]}`, { field, received: value });
+    }
+  }
+}
 
 export const botsRouter = Router();
 
@@ -28,6 +62,7 @@ botsRouter.patch('/:key', (req, res) => {
   const { key } = req.params;
   const existing = getBot(key);
   if (!existing) throw notFoundError(`no bot "${key}"`);
+  validateBotFields(req.body);
 
   const attempted = IMMUTABLE.filter(f => f in req.body && req.body[f] !== existing[f]);
   if (attempted.length) {
@@ -42,6 +77,7 @@ botsRouter.patch('/:key', (req, res) => {
 
 botsRouter.post('/', (req, res) => {
   const bot = req.body ?? {};
+  validateBotFields(bot);
   const missing = ['key', 'name', 'company', 'tier', 'robotsToken'].filter(f => !bot[f]);
   if (missing.length) throw badRequest('MISSING_FIELD', `missing: ${missing.join(', ')}`, { missing });
   if (!TIERS.has(bot.tier)) throw badRequest('INVALID_TIER', `tier must be one of ${[...TIERS].join(', ')}`);

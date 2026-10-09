@@ -10,6 +10,9 @@ import { getResultRow } from '../../db/queries/results.js';
 import { listDomains } from '../../db/queries/urls.js';
 import { recentEvents } from '../../db/queries/events.js';
 import { getScan } from '../../db/queries/scans.js';
+import { columnView, listColumnTabs, ColumnQueryError } from '../../db/queries/columns.js';
+import { aiVisibilityReport } from '../../report/aiVisibility.js';
+import { getConfig } from '../../config.js';
 import { readableText, wordCount } from '../../util/text.js';
 import { badRequest, notFoundError, asyncRoute, parsePagination, paginated, requireIntParam } from '../middleware.js';
 
@@ -51,6 +54,40 @@ resultsRouter.get('/urls', (req, res) => {
     search: req.query.search ?? null,
   });
   res.json(paginated(items, total, pagination));
+});
+
+/** Which AI crawlers can read the site, grouped by training / search / live fetch. */
+resultsRouter.get('/ai-visibility', (req, res) => {
+  res.json(aiVisibilityReport(scanId(req)));
+});
+
+/** Screaming Frog-style column tabs: one field across every crawled URL, filterable. */
+resultsRouter.get('/columns', (req, res) => {
+  scanId(req);
+  res.json({ tabs: listColumnTabs() });
+});
+
+resultsRouter.get('/columns/:tab', (req, res) => {
+  const id = scanId(req);
+  const pagination = parsePagination(req.query, { defaultLimit: 100, maxLimit: 1000 });
+  try {
+    const view = columnView({
+      scanId: id,
+      tab: req.params.tab,
+      filter: req.query.filter ?? 'all',
+      sort: req.query.sort ?? 'url',
+      dir: req.query.dir ?? 'asc',
+      search: req.query.search || null,
+      limit: pagination.limit,
+      offset: pagination.offset,
+      // The scan's own thresholds, so "too long" means what it meant when it ran.
+      scoring: { ...getConfig().scoring, ...(getScan(id).configJson?.scoring ?? {}) },
+    });
+    res.json({ ...view, ...paginated(view.items, view.total, pagination) });
+  } catch (err) {
+    if (err instanceof ColumnQueryError) throw badRequest(err.code, err.message);
+    throw err;
+  }
 });
 
 resultsRouter.get('/urls/:urlId', (req, res) => {

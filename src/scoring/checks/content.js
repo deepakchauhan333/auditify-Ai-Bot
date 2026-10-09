@@ -6,6 +6,7 @@
  * short or non-Latin pages rather than guessing — see `util/readability.js`.
  */
 
+const ENCODED_ENTITY = /&(amp|lt|gt|quot|apos|nbsp|#\d+|#x[0-9a-f]+);/i;
 const signals = facts => facts.raw?.signals ?? {};
 
 /** Types Google documents rich results for, with the properties it requires. */
@@ -84,6 +85,16 @@ export const CONTENT_CHECKS = [
         max: config.scoring.descMaxChars,
         tooShort: length < config.scoring.descMinChars,
       };
+    },
+  },
+  {
+    code: 'ENCODED_ENTITY_IN_SNIPPET',
+    detect: facts => {
+      // Text that still holds "&amp;" after the parser decoded it was encoded
+      // twice by the site, and search results print it literally.
+      const fields = { title: facts.raw?.title, metaDescription: facts.raw?.metaDescription };
+      const affected = Object.entries(fields).filter(([, value]) => ENCODED_ENTITY.test(value ?? ''));
+      return affected.length ? Object.fromEntries(affected) : null;
     },
   },
   {

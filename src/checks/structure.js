@@ -75,11 +75,12 @@ export const structureChecks = {
     const entries = facts.raw?.hreflang ?? [];
     if (!entries.length) return { ratio: 1, evidence: null };
 
+    // Only language-code validity is scored. A missing self-reference is the
+    // HREFLANG_NO_SELF advisory's job; scoring it here as well reported one
+    // fault twice, once under the wrong name ("invalid hreflang"), and with an
+    // exact string compare that disagreed with the advisory's normalised one.
     const invalid = entries.filter(entry => !isValidLanguageTag(entry.lang));
     if (invalid.length) return { ratio: 0, evidence: { invalidCodes: invalid.map(e => e.lang).slice(0, 8) } };
-
-    const pageUrl = facts.url;
-    const hasSelf = entries.some(entry => entry.href === pageUrl || entry.href === facts.finalUrl);
-    return { ratio: hasSelf ? 1 : 0.5, evidence: hasSelf ? null : { reason: 'NO_SELF_REFERENCE', entries: entries.length } };
+    return { ratio: 1, evidence: null };
   },
 };

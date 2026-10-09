@@ -1,6 +1,7 @@
 import { el, fmt, copyToClipboard } from '../util.js';
 import { GRADE_COLORS, SEVERITY_COLORS, ENGINE_COLORS, gradeOf } from '../tokens.js';
 import { notify } from './toast.js';
+import { fitBadgeCount, evidenceEntries, GLOSSARY } from '../present.js';
 
 /**
  * Blocked URLs render a BLOCKED pill rather than a number. Showing a score in a
@@ -30,15 +31,25 @@ export function problemBadge(code, severity, { title = null } = {}) {
   }, [code]);
 }
 
-/** Table cells show at most 3 badges then a `+n` overflow marker. */
-export function problemBadges(problems, { max = 3 } = {}) {
+/**
+ * Table cells show as many whole badges as fit `budget` characters (at most
+ * `max`), then a `+n` overflow marker. A fixed count cut badges off mid-word —
+ * "JSONI", "THIN_" — in narrower columns. `titles` maps a code to its plain
+ * English title for the tooltip.
+ */
+export function problemBadges(problems, { max = 3, budget = Infinity, titles = null } = {}) {
   const wrap = el('span', { class: 'badge-row' });
-  for (const problem of problems.slice(0, max)) wrap.append(problemBadge(problem.code, problem.severity));
-  if (problems.length > max) {
+  const label = problem => titles?.get(problem.code) ?? problem.title ?? null;
+  const shown = Math.min(max, fitBadgeCount(problems.map(p => p.code), budget, max));
+  for (const problem of problems.slice(0, shown)) {
+    const title = label(problem);
+    wrap.append(problemBadge(problem.code, problem.severity, { title: title ? `${title} (${problem.code})` : null }));
+  }
+  if (problems.length > shown) {
     wrap.append(el('span', {
       class: 'badge-more dim',
-      title: problems.slice(max).map(p => p.code).join(', '),
-    }, [`+${problems.length - max}`]));
+      title: problems.slice(shown).map(p => label(p) ?? p.code).join(', '),
+    }, [`+${problems.length - shown}`]));
   }
   if (!problems.length) wrap.append(el('span', { class: 'dim' }, ['—']));
   return wrap;
@@ -53,7 +64,7 @@ export function botPill(bot) {
     class: `bot-pill${robotsOnly ? ' bot-pill--robots' : ''}`,
     title: robotsOnly ? 'Evaluated from robots.txt only — no request was made' : `${bot.name} · ${bot.renderEngine}`,
   }, [
-    el('i', { class: 'dot', style: `background:${ENGINE_COLORS[bot.renderEngine] ?? '#414A57'}` }),
+    el('i', { class: 'dot', style: `background:${ENGINE_COLORS[bot.renderEngine] ?? 'var(--fg-3)'}` }),
     el('span', { class: 'bot-pill-name', text: bot.name }),
     el('em', { class: 'bot-pill-tag', text: tag }),
     bot.robotsCompliance === 'variable'
@@ -84,6 +95,11 @@ export function metricCard({ label, value, sub = null, delta = null, goodWhen = 
 }
 
 const PARITY_TONE = { ssr: 'var(--ok)', hybrid: 'var(--warn)', 'csr-only': 'var(--bad)' };
+const PARITY_VERDICT_HELP = {
+  ssr: 'Server-rendered: the raw HTML already holds the content, so every bot can read it.',
+  hybrid: 'Part of the content only appears after JavaScript runs — bots that cannot run it miss that part.',
+  'csr-only': 'Client-rendered: the content only exists after JavaScript runs. AI crawlers see an empty page.',
+};
 
 /**
  * Raw versus rendered content volume. This single visual communicates the
@@ -103,11 +119,12 @@ export function parityBar({ rawWords, renderedWords, parityPct, verdict }) {
     row('Raw HTML', rawWords, PARITY_TONE[verdict] ?? 'var(--fg-3)'),
     row('Rendered DOM', renderedWords, 'var(--fg-3)'),
     el('div', { class: 'parity-row parity-summary' }, [
-      el('span', { class: 'parity-label', text: 'Parity' }),
+      el('span', { class: 'parity-label' }, [term('Parity', GLOSSARY.parity)]),
       el('span', { class: 'parity-track' }),
       el('span', {
         class: 'parity-value num',
         style: `color:${PARITY_TONE[verdict] ?? 'var(--fg-1)'}`,
+        title: PARITY_VERDICT_HELP[verdict] ?? null,
         text: `${fmt.pct(parityPct)} · ${verdict ?? 'not rendered'}`,
       }),
     ]),
@@ -116,6 +133,52 @@ export function parityBar({ rawWords, renderedWords, parityPct, verdict }) {
 
 export function progressBar(pct) {
   return el('span', { class: 'progress' }, [el('i', { style: `width:${Math.max(0, Math.min(100, pct ?? 0))}%` })]);
+}
+
+/**
+ * A finding's plain-English title first, its code small and secondary. Codes
+ * like HEAD_CLOSED_EARLY mean nothing to the person deciding what to fix; they
+ * are kept for searching and for talking to whoever built the check.
+ */
+export function problemHeading(problem, { tag = 'span' } = {}) {
+  const severity = problem.advisory ? 'low' : (problem.severity ?? 'low');
+  return el('div', { class: 'problem-heading' }, [
+    el(tag, { class: 'problem-title', text: problem.title ?? problem.code }),
+    el('span', { class: 'problem-meta' }, [
+      el('span', { class: `sev-tag sev-tag--${severity}`, text: problem.advisory ? 'advisory' : severity }),
+      el('span', {
+        class: 'problem-code mono',
+        title: 'Check code — use it to search the docs or filter the explorer',
+        text: problem.code,
+      }),
+    ]),
+  ]);
+}
+
+/**
+ * Evidence objects as labelled rows. Every value reaches the DOM as text —
+ * evidence quotes titles, headers and URLs straight from crawled pages.
+ */
+export function evidenceList(evidence) {
+  const entries = evidenceEntries(evidence);
+  if (!entries.length) return null;
+  return el('dl', { class: 'deflist evidence-list' }, entries.flatMap(([term, value]) => [
+    el('dt', { text: term }),
+    el('dd', { class: 'mono', text: value }),
+  ]));
+}
+
+/** Jargon with its explanation on hover — "parity", "blind", "divergent". */
+export function term(text, explanation) {
+  return el('abbr', { class: 'term', title: explanation, text });
+}
+
+export function notFoundState(message, { href = '#/scans', label = 'All scans' } = {}) {
+  return el('div', { class: 'empty-state not-found' }, [
+    el('p', { class: 'section-h', text: 'Not found' }),
+    el('p', { text: message }),
+    el('a', { class: 'btn', href }, [label]),
+  ]);
 }
 
 export function emptyState(message, action = null) {

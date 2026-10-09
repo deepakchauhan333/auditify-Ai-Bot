@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { emptyState } from '../components/ui.js';
 import { notify, notifyError } from '../components/toast.js';
 import { resolveBots, estimateMs, modeDetail } from '../botSelection.js';
+import { createCrawlOptions } from './crawlOptions.js';
 
 // Bot counts and timings are derived from the live selection, never hardcoded —
 // see public/js/botSelection.js.
@@ -13,7 +14,8 @@ const MODES = [
 ];
 
 const TABS = [
-  { id: 'paste', label: 'Paste' },
+  { id: 'crawl', label: 'Crawl a site' },
+  { id: 'paste', label: 'Paste URLs' },
   { id: 'upload', label: 'Upload CSV / TXT' },
   { id: 'sitemap', label: 'Sitemap discovery' },
 ];
@@ -22,7 +24,7 @@ const TABS = [
 export async function newScanScreen({ navigate }) {
   const disposer = createDisposer();
   const state = {
-    tab: 'paste',
+    tab: 'crawl',
     mode: 'standard',
     urlCount: 0,
     validation: null,
@@ -32,11 +34,19 @@ export async function newScanScreen({ navigate }) {
   };
 
   let bots = [];
+  let crawlDefaults = null;
   try {
     bots = (await api.bots({ enabled: 'true' })).items;
   } catch (err) {
     notifyError(err, 'Could not load the bot registry');
   }
+  try {
+    crawlDefaults = (await api.settings()).config.crawl;
+  } catch (err) {
+    notifyError(err, 'Could not load the crawl settings');
+  }
+  const crawlOptions = crawlDefaults ? createCrawlOptions({ defaults: crawlDefaults }) : null;
+  const crawling = () => state.tab === 'crawl';
   /**
    * Null until the user touches the picker, so each mode's own default applies —
    * quick means the core bots, standard and deep mean everything. Pre-filling
@@ -79,7 +89,16 @@ export async function newScanScreen({ navigate }) {
     validitySummary.replaceChildren();
     if (!result) return;
 
-    const parts = [`${fmt.int(result.validCount)} URLs`];
+    if (crawling()) {
+      validitySummary.append(el('span', {
+        text: result.validCount ? 'Start URL OK — the crawl finds the rest by following links' : 'Not a valid URL',
+      }));
+      if (!nameInput.value && result.validCount) nameInput.value = `${result.domains[0]} crawl ${new Date().toISOString().slice(0, 10)}`;
+      renderModes();
+      refreshSubmit();
+      return;
+    }
+    const parts = [`${fmt.int(result.validCount)} ${result.validCount === 1 ? 'URL' : 'URLs'}`];
     if (result.duplicates) parts.push(`${result.duplicates} duplicates removed`);
     if (result.invalidCount) parts.push(`${fmt.int(result.invalidCount)} invalid`);
     validitySummary.append(el('span', { text: parts.join(' · ') }));
@@ -100,7 +119,7 @@ export async function newScanScreen({ navigate }) {
   }
 
   const validate = debounce(async () => {
-    const raw = textarea.value;
+    const raw = crawling() ? crawlOptions?.startUrl.value ?? '' : textarea.value;
     if (!raw.trim()) {
       state.urlCount = 0;
       state.validation = null;
@@ -121,6 +140,7 @@ export async function newScanScreen({ navigate }) {
   }, 180);
 
   disposer.listen(textarea, 'input', validate);
+  if (crawlOptions) disposer.listen(crawlOptions.startUrl, 'input', validate);
 
   function renderModes() {
     modeGrid.replaceChildren();
@@ -146,7 +166,8 @@ export async function newScanScreen({ navigate }) {
         }),
         el('span', { class: 'mode-label', text: mode.label }),
         el('span', { class: 'mode-detail dim', text: modeDetail(mode.id, botCount) }),
-        el('span', { class: 'mode-eta mono', text: ms ? `~${fmt.duration(ms)} · ${botCount} bots` : `${botCount} bots` }),
+        // A crawl's size is unknown until it runs; a one-URL estimate would read "~0s".
+        el('span', { class: 'mode-eta mono', text: ms && !crawling() ? `~${fmt.duration(ms)} · ${botCount} bots` : `${botCount} bots` }),
       ]);
       modeGrid.append(card);
     }
@@ -206,6 +227,11 @@ export async function newScanScreen({ navigate }) {
 
   function buildTab() {
     tabBody.replaceChildren();
+    if (crawling()) {
+      tabBody.append(crawlOptions ? crawlOptions.el : emptyState('Crawl settings could not be loaded — paste URLs instead.'));
+      if (crawlOptions) tabBody.append(validitySummary);
+      return;
+    }
     if (state.tab === 'paste') {
       tabBody.append(textarea, validitySummary);
       return;
@@ -263,7 +289,8 @@ export async function newScanScreen({ navigate }) {
         onclick: () => {
           state.tab = tab.id;
           renderTabs();
-          buildTab();
+          // The count shown and submitted must describe the active tab's input.
+          validate();
         },
       }, [tab.label]));
     }
@@ -279,9 +306,10 @@ export async function newScanScreen({ navigate }) {
     state.busy = true;
     refreshSubmit();
     try {
+      const crawl = crawling() ? crawlOptions.values() : null;
       const scan = await api.createScan({
         name: nameInput.value.trim() || null,
-        urls: textarea.value,
+        urls: crawl ? crawl.startUrl : textarea.value,
         mode: state.mode,
         // null means "use this mode's default", which is what the server expects.
         botKeys: state.botKeys ? [...state.botKeys] : null,
@@ -297,10 +325,11 @@ export async function newScanScreen({ navigate }) {
             rawHtml: advanced.rawHtml.checked,
             renderedHtml: advanced.renderedHtml.checked,
           },
+          ...(crawl ? { crawl: crawl.crawl } : {}),
         },
       });
       await api.startScan(scan.id);
-      notify.ok(`Scan #${scan.id} started`, `${fmt.int(scan.urlTotal)} URLs`);
+      notify.ok(`Scan #${scan.id} started`, crawl ? 'Following links from the start URL' : `${fmt.int(scan.urlTotal)} URLs`);
       navigate(`/scans/${scan.id}/progress`);
     } catch (err) {
       notifyError(err, 'Could not create the scan');
@@ -379,5 +408,12 @@ export async function newScanScreen({ navigate }) {
 
   if (!bots.length) root.append(emptyState('The bot registry is empty — run the migration.'));
 
-  return { el: root, destroy: () => disposer.dispose(), title: 'New scan' };
+  return {
+    el: root,
+    destroy: () => {
+      disposer.dispose();
+      crawlOptions?.destroy();
+    },
+    title: 'New scan',
+  };
 }

@@ -152,6 +152,25 @@ describe('errors', () => {
     expect(result.flags).toEqual([FLAGS.FETCH_ERROR]);
   });
 
+  it('records a 404 the real browser also got as error, not blocked', () => {
+    const result = assessProbe({
+      bot: bot(), robotsResult: allowed,
+      fetchResult: fetched({ status: 404, body: 'Not found' }),
+      baseline: { ...baselineFor(), httpStatus: 404 }, contentBlind: false, config,
+    });
+    expect(result.flags).toContain(FLAGS.HTTP_ERROR);
+    expect(result.outcome).toBe('error');
+  });
+
+  it('still calls it blocked when only the bot gets the error', () => {
+    const result = assessProbe({
+      bot: bot(), robotsResult: allowed,
+      fetchResult: fetched({ status: 404, body: 'Not found' }),
+      baseline: baselineFor(), contentBlind: false, config,
+    });
+    expect(result.outcome).toBe('blocked');
+  });
+
   it('flags a challenge page served with a 200', () => {
     const result = assessProbe({
       bot: bot(), robotsResult: allowed,

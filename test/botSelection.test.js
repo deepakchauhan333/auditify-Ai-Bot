@@ -122,7 +122,8 @@ describe('the New Scan submit path', () => {
     // validate-urls returns 20 samples for speed. A client that submitted those
     // instead of the pasted text turned a 12,512-URL sitemap into a 20-URL scan,
     // and the number matched the sample size exactly.
-    expect(source).toContain('urls: textarea.value');
+    // A site crawl sends its one start URL; every list mode sends the pasted text.
+    expect(source).toContain('urls: crawl ? crawl.startUrl : textarea.value');
     expect(source).not.toMatch(/urls:\s*state\.urls/);
   });
 });

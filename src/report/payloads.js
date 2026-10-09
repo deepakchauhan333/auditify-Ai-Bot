@@ -46,12 +46,33 @@ export function problemCopy(code) {
  * spreadsheet cell or a list row, so nested values collapse to their JSON and
  * long ones are cut.
  */
+const EVIDENCE_LIST_ITEMS = 3;
+const humanKey = key => key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase();
+
+/**
+ * Reads like a sentence fragment, not JSON: the issues table and its CSV are
+ * read by people who will never parse `[{"botKey":"gptbot",…}]`.
+ */
+function evidenceValue(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (Array.isArray(value)) {
+    if (!value.length) return 'none';
+    const more = value.length > EVIDENCE_LIST_ITEMS ? ` +${value.length - EVIDENCE_LIST_ITEMS} more` : '';
+    return value.slice(0, EVIDENCE_LIST_ITEMS).map(evidenceValue).join(', ') + more;
+  }
+  if (typeof value === 'object') {
+    return Object.entries(value).map(([key, inner]) => `${humanKey(key)} ${evidenceValue(inner)}`).join(', ');
+  }
+  return String(value);
+}
+
 export function evidenceLine(evidence, { max = 160 } = {}) {
   const entries = Object.entries(evidence ?? {}).filter(([, value]) => value !== null && value !== undefined && value !== '');
   if (!entries.length) return '';
   const parts = entries.map(([key, value]) => {
-    const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
-    return `${key}: ${text.length > 60 ? `${text.slice(0, 59)}…` : text}`;
+    const text = evidenceValue(value);
+    return `${humanKey(key)}: ${text.length > 60 ? `${text.slice(0, 59)}…` : text}`;
   });
   const line = parts.join(' · ');
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
@@ -240,6 +261,9 @@ export function scanSummary(scanId) {
       durationMs:
         scan.startedAt && scan.finishedAt ? Date.parse(scan.finishedAt) - Date.parse(scan.startedAt) : null,
     },
+    // Link-following counts: how many URLs were found, and how many were left
+    // out by reason (robots.txt, depth, exclude rules…). Null for a list scan.
+    crawl: scan.summaryJson?.crawl ?? null,
   };
 }
 

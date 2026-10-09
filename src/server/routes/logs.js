@@ -8,10 +8,13 @@ import { logFindings } from '../../logs/findings.js';
 import { getScan } from '../../db/queries/scans.js';
 import { getDb } from '../../db/index.js';
 import { getConfig, resolvePath } from '../../config.js';
-import { badRequest, notFoundError, asyncRoute, parsePagination, paginated, requireIntParam } from '../middleware.js';
+import { ApiError, badRequest, notFoundError, asyncRoute, parsePagination, paginated, requireIntParam } from '../middleware.js';
 import { logger } from '../../util/logger.js';
 
 export const logsRouter = Router();
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
+const forbidden = (code, message) => new ApiError(403, code, message);
 
 const VERDICTS = new Set(['verified', 'spoofed', 'unverified', 'n/a']);
 
@@ -38,13 +41,24 @@ logsRouter.post(
     let uploaded = false;
 
     if (contentType.includes('application/json')) {
+      // Reading a path is a convenience for the person sitting at this machine.
+      // Once the server is reachable from elsewhere it would let any signed-in
+      // user read files off the server's disk, so only uploads are accepted then.
+      if (!LOOPBACK_HOSTS.has(getConfig().server.host)) {
+        throw forbidden('PATH_INPUT_DISABLED', 'upload the log file — reading a server path is only allowed on a local install');
+      }
       file = req.body?.path;
       if (!file) throw badRequest('MISSING_FIELD', 'supply { path } or upload the file as the request body');
       try {
         await stat(file);
-      } catch {
+      } catch (err) {
+        logger.warn({ file, err: err.message }, 'log path not readable');
         throw badRequest('FILE_NOT_FOUND', `cannot read ${file}`);
       }
+    } else if (contentType.includes('application/x-www-form-urlencoded') || contentType.includes('multipart/')) {
+      // The urlencoded parser has already consumed the body, so this used to
+      // create an empty analysis with no error.
+      throw badRequest('INVALID_UPLOAD', 'send the log as the raw request body (application/octet-stream)');
     } else {
       file = await receiveUpload(req);
       uploaded = true;
@@ -135,11 +149,25 @@ logsRouter.get('/:id/never-crawled', (req, res) => {
   res.json(neverCrawled(id, scanId, { limit: Number(req.query.limit) || 500 }));
 });
 
-logsRouter.delete('/:id', (req, res) => {
-  const id = requireIntParam(req.params.id, 'analysis id');
-  const changes = getDb().prepare('DELETE FROM log_analysis WHERE id = ?').run(id).changes;
-  if (!changes) throw notFoundError('no such log analysis');
-  res.json({ deleted: true, id });
-});
+logsRouter.delete(
+  '/:id',
+  asyncRoute(async (req, res) => {
+    const id = requireIntParam(req.params.id, 'analysis id');
+    const db = getDb();
+    const row = db.prepare('SELECT source_file FROM log_analysis WHERE id = ?').get(id);
+    if (!row) throw notFoundError('no such log analysis');
+    db.prepare('DELETE FROM log_analysis WHERE id = ?').run(id);
+
+    // Only our own upload copies are removed. A file the user pointed at by path
+    // is theirs, and deleting an analysis must never delete their server log.
+    const uploadsDir = resolvePath(getConfig().paths.dataDir, 'logs');
+    if (path.dirname(path.resolve(row.source_file)) === uploadsDir) {
+      await unlink(row.source_file).catch(err => {
+        if (err.code !== 'ENOENT') logger.warn({ file: row.source_file, err: err.message }, 'could not remove uploaded log');
+      });
+    }
+    res.json({ deleted: true, id });
+  }),
+);
 
 export default logsRouter;

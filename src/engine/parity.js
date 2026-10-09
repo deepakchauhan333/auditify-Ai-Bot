@@ -21,8 +21,13 @@ export function mainContentInRaw(rawText, renderedParagraphs, { sample = 3 } = {
  * every AI crawler the raw HTML *is* the page, so a low number means the page
  * effectively does not exist for that entire tier.
  */
-export function computeParity({ raw, rendered, config = getConfig() } = {}) {
+export function computeParity({ raw, rendered, rawTruncated = false, config = getConfig() } = {}) {
   if (!rendered) return null;
+  // The raw body stopped at engine.maxBodyBytes — our download cap, not any
+  // bot's. The words past the cut are unknown, so a ratio would be a confident
+  // wrong number: an 8 MB server-rendered page came out as 54% "hybrid".
+  // Unmeasured is the honest answer; LARGE_HTML still reports the size.
+  if (rawTruncated) return null;
 
   const wordRaw = raw?.wordCount ?? 0;
   const wordRendered = rendered.wordCount ?? 0;

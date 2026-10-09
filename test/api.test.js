@@ -11,6 +11,7 @@ const { createApp } = await import('../src/server/index.js');
 const { prepareScan } = await import('../src/engine/scanSetup.js');
 const { runScanToCompletion } = await import('../src/engine/runner.js');
 const { allUrls } = await import('../src/db/queries/urls.js');
+const scanQueries = await import('../src/db/queries/scans.js');
 
 let app;
 let fixture;
@@ -156,6 +157,32 @@ describe('POST /api/scans', () => {
       .send({ urls: ['nope'], mode: 'quick', ownershipAck: true })
       .expect(400);
     expect(response.body.error.code).toBe('NO_VALID_URLS');
+  });
+
+  it('refuses a per-scan override that switches off the ownership check', async () => {
+    const response = await request(app)
+      .post('/api/scans')
+      .send({ urls: ['https://example.com/'], mode: 'quick', config: { safety: { requireOwnershipAck: false } } })
+      .expect(400);
+    expect(response.body.error.code).toBe('SETTING_LOCKED');
+  });
+
+  it('refuses a per-scan override above the crawl-rate cap or of the wrong type', async () => {
+    const base = { urls: ['https://example.com/'], mode: 'quick', ownershipAck: true };
+    const tooFast = await request(app).post('/api/scans').send({ ...base, config: { engine: { perDomainRps: 500 } } });
+    expect(tooFast.status).toBe(400);
+    expect(tooFast.body.error.code).toBe('UNSAFE_RATE');
+    const wrongType = await request(app).post('/api/scans').send({ ...base, config: { engine: { perDomainRps: 'abc' } } });
+    expect(wrongType.status).toBe(400);
+    expect(wrongType.body.error.code).toBe('INVALID_VALUE');
+  });
+
+  it('answers 400, not 500, when urls is neither text nor a list of strings', async () => {
+    for (const urls of [12345, { a: 1 }, [1, 2]]) {
+      const response = await request(app).post('/api/scans').send({ urls, mode: 'quick', ownershipAck: true });
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('INVALID_VALUE');
+    }
   });
 
   it('creates a scan without starting it and force-adds the control bot', async () => {
@@ -341,6 +368,26 @@ describe('settings', () => {
     expect(response.body.error.code).toBe('INVALID_VALUE');
   });
 
+  it('refuses sections that only config.json may change', async () => {
+    for (const patch of [{ server: { host: '0.0.0.0' } }, { paths: { dbFile: 'x.db' } }, { auth: { enabled: false } }]) {
+      const response = await request(app).put('/api/settings').send(patch).expect(400);
+      expect(response.body.error.code).toBe('SETTING_LOCKED');
+    }
+  });
+
+  it('refuses unknown keys, wrong types, negative numbers and a non-object body', async () => {
+    const cases = [
+      [{ engine: { madeUp: 1 } }, 'UNKNOWN_SETTING'],
+      [{ scoring: { thinContentWords: 'lots' } }, 'INVALID_VALUE'],
+      [{ scoring: { thinContentWords: -5 } }, 'INVALID_VALUE'],
+      [['a', 'b'], 'INVALID_VALUE'],
+    ];
+    for (const [patch, code] of cases) {
+      const response = await request(app).put('/api/settings').send(patch).expect(400);
+      expect(response.body.error.code).toBe(code);
+    }
+  });
+
   it('returns weights that sum to 100', async () => {
     const response = await request(app).get('/api/settings/weights').expect(200);
     expect(response.body.categories.reduce((sum, c) => sum + c.weight, 0)).toBe(100);
@@ -425,5 +472,140 @@ describe('bug fixes reported from real use', () => {
     // thousands of crawl targets pointing at nothing.
     const response = await request(app).post('/api/discover/validate-urls').send({ urls: ['0', '1', '12345'] }).expect(200);
     expect(response.body.validCount).toBe(0);
+  });
+});
+
+describe('scan lifecycle guards', () => {
+  const { setScanStatus, markInterruptedScans, getScan } = scanQueries;
+
+  function createdScan(url) {
+    return prepareScan({ urls: [url], mode: 'quick', ownershipAck: true }).scan.id;
+  }
+
+  it('refuses to cancel a scan that already finished', async () => {
+    const response = await request(app).post(`/api/scans/${scanId}/cancel`).expect(409);
+    expect(response.body.error.code).toBe('SCAN_FINISHED');
+    expect(getScan(scanId).status).toBe('completed');
+  });
+
+  it('refuses to start a cancelled scan instead of reporting its leftovers as complete', async () => {
+    const id = createdScan('https://cancelled.test/');
+    await request(app).post(`/api/scans/${id}/cancel`).expect(200);
+    const response = await request(app).post(`/api/scans/${id}/start`).expect(409);
+    expect(response.body.error.code).toBe('SCAN_CANCELLED');
+  });
+
+  it('marks a scan left running by a dead process as paused, so Resume works', () => {
+    const id = createdScan('https://interrupted.test/');
+    setScanStatus(id, 'running');
+    expect(markInterruptedScans()).toContain(id);
+    expect(getScan(id).status).toBe('paused');
+  });
+});
+
+describe('error envelope for bad input', () => {
+  it('names malformed JSON instead of calling it INTERNAL', async () => {
+    const response = await request(app)
+      .post('/api/scans')
+      .set('Content-Type', 'application/json')
+      .send('{"urls": [')
+      .expect(400);
+    expect(response.body.error.code).toBe('INVALID_JSON');
+  });
+
+  it('validates bot fields rather than letting SQLite reject them as a 500', async () => {
+    const cases = [{ renderEngine: 'quantum' }, { enabled: 'nope' }, { sortOrder: 'first' }, { uaString: '' }];
+    for (const patch of cases) {
+      const response = await request(app).patch('/api/bots/ccbot').send(patch).expect(400);
+      expect(response.body.error.code).toBe('INVALID_VALUE');
+    }
+    expect((await request(app).get('/api/bots/ccbot')).body.enabled).toBe(true);
+  });
+
+  it('says PageSpeed is turned off rather than reporting a server error', async () => {
+    const response = await request(app).post(`/api/scans/${scanId}/psi`).send({}).expect(409);
+    expect(response.body.error.code).toBe('PSI_DISABLED');
+  });
+});
+
+describe('column views', () => {
+  it('lists every tab with its filters', async () => {
+    const response = await request(app).get(`/api/scans/${scanId}/columns`).expect(200);
+    const ids = response.body.tabs.map(tab => tab.id);
+    expect(ids).toEqual(expect.arrayContaining(['response-codes', 'titles', 'meta-description', 'h1', 'canonicals', 'directives']));
+  });
+
+  it('returns one row per crawled URL with counts for every filter', async () => {
+    const response = await request(app).get(`/api/scans/${scanId}/columns/titles`).expect(200);
+    expect(response.body.total).toBe(4);
+    expect(response.body.items[0]).toHaveProperty('titleLength');
+    const all = response.body.filters.find(filter => filter.id === 'all');
+    expect(all.count).toBe(4);
+  });
+
+  it('filters directives down to the noindex page', async () => {
+    const response = await request(app).get(`/api/scans/${scanId}/columns/directives?filter=noindex`).expect(200);
+    expect(response.body.total).toBe(1);
+    expect(response.body.items[0].url).toContain('/noindex');
+  });
+
+  it('keeps a hostile title verbatim in the column data', async () => {
+    const response = await request(app).get(`/api/scans/${scanId}/columns/titles?search=xss`).expect(200);
+    expect(response.body.items[0].title).toContain('<');
+  });
+
+  it('refuses an unknown tab, filter or sort by name', async () => {
+    for (const [path, code] of [
+      ['columns/nope', 'INVALID_TAB'],
+      ['columns/titles?filter=nope', 'INVALID_FILTER'],
+      ['columns/titles?sort=nope', 'INVALID_SORT'],
+    ]) {
+      const response = await request(app).get(`/api/scans/${scanId}/${path}`).expect(400);
+      expect(response.body.error.code).toBe(code);
+    }
+  });
+});
+
+describe('bulk exports', () => {
+  it('exports the filtered column tab as CSV', async () => {
+    const response = await request(app).get(`/api/scans/${scanId}/export.columns.csv?tab=directives&filter=noindex`).expect(200);
+    const lines = response.text.trim().split('\n');
+    expect(lines[0]).toBe('url,metaRobots,xRobotsTag');
+    expect(lines).toHaveLength(2);
+  });
+
+  it('answers 400 for a bad tab instead of a broken download', async () => {
+    await request(app).get(`/api/scans/${scanId}/export.columns.csv?tab=nope`).expect(400);
+  });
+
+  it('exports every internal link with its anchor and whether it is in the raw HTML', async () => {
+    const response = await request(app).get(`/api/scans/${scanId}/export.links.csv`).expect(200);
+    const lines = response.text.trim().split('\n');
+    expect(lines[0]).toBe('from_url,to_url,anchor,nofollow,in_raw_html,to_status');
+    expect(lines.length).toBeGreaterThan(1);
+  });
+
+  it('exports redirects and outbound links with a header even when there are none', async () => {
+    const redirects = await request(app).get(`/api/scans/${scanId}/export.redirects.csv`).expect(200);
+    expect(redirects.text.split('\n')[0]).toBe('url,hops,final_url,final_status,chain');
+    const external = await request(app).get(`/api/scans/${scanId}/export.external-links.csv`).expect(200);
+    expect(external.text.split('\n')[0]).toBe('from_url,to_url,anchor,nofollow,status,error,final_url');
+  });
+});
+
+describe('AI visibility report', () => {
+  it('groups the AI crawlers by what they do and explains the result in words', async () => {
+    const response = await request(app).get(`/api/scans/${scanId}/ai-visibility`).expect(200);
+    expect(response.body.roles.map(role => role.id)).toEqual(['training', 'search', 'user-fetch', 'control']);
+    expect(response.body.pages.total).toBe(4);
+    expect(response.body.findings.length).toBeGreaterThan(0);
+    for (const finding of response.body.findings) expect(['ok', 'info', 'warn', 'critical']).toContain(finding.level);
+  });
+
+  it('says a quick scan cannot judge JavaScript-only pages instead of reporting none', async () => {
+    // The fixture scan is quick mode: nothing rendered, so the honest answer is "unknown".
+    const response = await request(app).get(`/api/scans/${scanId}/ai-visibility`).expect(200);
+    expect(response.body.pages.jsOnly).toBeNull();
+    expect(response.body.findings.some(finding => /did not render pages/.test(finding.text))).toBe(true);
   });
 });

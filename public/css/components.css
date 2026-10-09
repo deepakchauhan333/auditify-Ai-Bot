@@ -60,7 +60,12 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .badge--high     { background: var(--warn-bg); color: var(--warn-hot); }
 .badge--medium   { background: var(--warn-bg); color: var(--warn); }
 .badge--low      { background: var(--bg-3);    color: var(--fg-1); }
-.badge-row { display: inline-flex; gap: var(--sp-1); align-items: center; flex-wrap: nowrap; overflow: hidden; }
+.badge-row { display: inline-flex; gap: var(--sp-1); align-items: center; flex-wrap: nowrap; overflow: hidden; max-width: 100%; }
+.badge-row .badge { flex: none; }
+/* Only a lone badge too long for its cell shrinks — with an ellipsis, never cut mid-glyph. */
+.badge-row .badge:only-child,
+.badge-row .badge:first-child { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.badge-more { flex: none; cursor: help; }
 .badge-more { font: 500 11px var(--font-mono); }
 
 /* Bot pill */
@@ -124,6 +129,17 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .empty-state { padding: var(--sp-6); text-align: center; color: var(--fg-2); display: grid; gap: var(--sp-3); justify-items: center; }
+.not-found .section-h { color: var(--fg-0); }
+
+/* Jargon with an explanation on hover. */
+abbr.term { text-decoration: underline dotted var(--fg-3); text-underline-offset: 2px; cursor: help; }
+th[title] { cursor: help; }
+.dt thead th.sortable[title] { cursor: pointer; }
+
+.warning-banner {
+  background: var(--warn-bg); border: 1px solid var(--warn); border-radius: var(--r-md);
+  padding: var(--sp-3) var(--sp-4); color: var(--fg-0); font-size: 13px;
+}
 
 /* Bot matrix */
 .matrix-legend, .legend {
@@ -143,11 +159,20 @@ input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px;
 .matrix-empty { background: var(--bg-3); }
 .matrix-counts { font: 400 11px var(--font-mono); color: var(--fg-2); text-align: right; font-variant-numeric: tabular-nums; }
 
-.matrix-grid-wrap { overflow: auto; max-height: 70vh; }
-.grid-row { display: grid; grid-template-columns: 180px 1fr; gap: var(--sp-3); align-items: center; }
-.grid-label { font: 400 11px var(--font-mono); color: var(--fg-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.grid-strip { display: flex; gap: 1px; }
-.grid-strip i { width: 2px; height: 12px; display: block; cursor: pointer; }
+.matrix-grid-wrap { overflow: auto; max-height: 70vh; border: 1px solid var(--line-faint); border-radius: var(--r-sm); }
+.matrix-grid { display: grid; gap: 2px; width: max-content; padding: var(--sp-2) var(--sp-2) var(--sp-2) 0; }
+.grid-row { display: grid; grid-template-columns: 180px max-content; gap: var(--sp-3); align-items: center; }
+/* The bot name stays in view while the URLs scroll sideways under it. */
+.grid-label {
+  position: sticky; left: 0; z-index: 1; background: var(--bg-2);
+  padding: 0 var(--sp-2); font: 400 11px var(--font-mono); color: var(--fg-1);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.grid-strip { display: flex; gap: 2px; }
+.grid-cell { width: 9px; height: 18px; display: block; border-radius: 1px; }
+.grid-cell.is-clickable { cursor: pointer; }
+.grid-cell.is-clickable:hover { opacity: 0.6; }
+.term-host { cursor: help; }
 
 /* Parity bar */
 .parity-bar { display: grid; gap: var(--sp-2); }

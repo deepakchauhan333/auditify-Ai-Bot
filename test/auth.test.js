@@ -73,6 +73,13 @@ describe('signing in', () => {
     }
   });
 
+  it('refuses the same routes when the path is spelled in another case', async () => {
+    for (const path of ['/API/settings', '/Api/bots', '/api/SCANS', '/API/scans/1/export.json']) {
+      await request(app).get(path).expect(401);
+    }
+    await request(app).post('/API/scans').send({ urls: ['https://example.com'], ownershipAck: true }).expect(401);
+  });
+
   it('accepts the right password and returns a CSRF token', async () => {
     const { response } = await signIn();
     expect(response.status).toBe(200);

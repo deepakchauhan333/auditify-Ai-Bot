@@ -151,6 +151,33 @@ describe('quick mode — render checks are excluded, not failed', () => {
   });
 });
 
+describe('non-HTML files are judged as files, not as broken pages', () => {
+  const pdf = score(makeFacts({
+    http: { contentType: 'application/pdf' },
+    raw: { title: null, metaDescription: null, h1Count: 0, h1: null, jsonld: [], wordCount: 0 },
+  }));
+
+  it('reports none of the page-only problems a PDF cannot have', () => {
+    const codes = pdf.problems.map(p => p.code);
+    for (const code of ['MISSING_TITLE', 'NO_H1', 'THIN_CONTENT', 'MISSING_META_DESC', 'SOFT_404', 'JSONLD_MISSING']) {
+      expect(codes).not.toContain(code);
+    }
+    expect(pdf.problems.every(p => !p.advisory)).toBe(true);
+  });
+
+  it('scores it on access and indexability alone', () => {
+    const applicable = pdf.categories.flatMap(c => c.checks).filter(c => c.applicable).map(c => c.id);
+    expect(applicable).toContain('http.ok');
+    expect(applicable).not.toContain('meta.title');
+    expect(pdf.score).toBeGreaterThanOrEqual(90);
+  });
+
+  it('still reports a file that search engines cannot reach', () => {
+    const blocked = score(makeFacts({ http: { contentType: 'application/pdf' }, robots: { verdict: 'disallowed', matchedRule: 'Disallow: /' } }));
+    expect(blocked.problems.map(p => p.code)).toContain('ROBOTS_DISALLOW');
+  });
+});
+
 describe('problem detection', () => {
   it('fires JS_ONLY_CONTENT and marks the blind bots', () => {
     const facts = makeFacts({
@@ -226,15 +253,38 @@ describe('problem detection', () => {
       bots: [
         makeBot(),
         makeBot({
-          botKey: 'gptbot', tier: 'ai', renderEngine: 'none', robotsVerdict: 'disallowed',
+          botKey: 'gptbot', name: 'GPTBot', tier: 'ai', renderEngine: 'none', robotsVerdict: 'disallowed',
           matchedRule: 'Disallow: /', httpStatus: null, outcome: 'blocked', flags: ['ROBOTS_DISALLOW'],
         }),
       ],
     });
-    const problem = score(facts).problems.find(p => p.code === 'ROBOTS_DISALLOW');
+    const problems = score(facts).problems;
+    // Only an AI crawler is blocked, so this is not the critical search-engine block.
+    expect(problems.map(p => p.code)).not.toContain('ROBOTS_DISALLOW');
+    const problem = problems.find(p => p.code === 'AI_CRAWLERS_BLOCKED');
+    expect(problem.severity).toBe('medium');
     expect(problem.evidence.matchedRule).toBe('Disallow: /');
     expect(problem.evidence.googlebotBlocked).toBe(false);
+    expect(problem.evidence.blockedFor).toEqual(['GPTBot']);
     expect(problem.affectedBots).toEqual(['gptbot']);
+  });
+
+  it('keeps the robots block critical when a search engine is the one blocked', () => {
+    const facts = makeFacts({
+      robots: { verdict: 'allowed', matchedRule: 'Allow: /' },
+      bots: [
+        makeBot(),
+        makeBot({
+          botKey: 'bingbot-desktop', name: 'Bingbot Desktop', tier: 'search', robotsVerdict: 'disallowed',
+          matchedRule: 'Disallow: /', httpStatus: null, outcome: 'blocked', flags: ['ROBOTS_DISALLOW'],
+        }),
+      ],
+    });
+    const problems = score(facts).problems;
+    const problem = problems.find(p => p.code === 'ROBOTS_DISALLOW');
+    expect(problem.severity).toBe('critical');
+    expect(problem.evidence.blockedFor).toEqual(['Bingbot Desktop']);
+    expect(problems.map(p => p.code)).not.toContain('AI_CRAWLERS_BLOCKED');
   });
 
   it('sorts scored problems before advisories, worst first within each', () => {
@@ -277,6 +327,14 @@ describe('problem detection', () => {
  * documented 0–100 model stays comparable scan over scan.
  */
 describe('advisory layer', () => {
+  it('flags a title the site HTML-encoded twice, and leaves a normal ampersand alone', () => {
+    // The parser has already decoded once, so "&amp;" here means "&amp;amp;" in the source.
+    const doubled = score(makeFacts({ raw: { title: 'Crypto Casino &amp; Sportsbook' } })).problems;
+    expect(doubled.find(p => p.code === 'ENCODED_ENTITY_IN_SNIPPET')?.evidence).toEqual({ title: 'Crypto Casino &amp; Sportsbook' });
+    const plain = score(makeFacts({ raw: { title: 'Crypto Casino & Sportsbook' } })).problems;
+    expect(plain.map(p => p.code)).not.toContain('ENCODED_ENTITY_IN_SNIPPET');
+  });
+
   it('never changes the score', () => {
     const clean = makeFacts();
     const withIssues = makeFacts({

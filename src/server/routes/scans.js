@@ -7,9 +7,10 @@ import { score } from '../../scoring/scorer.js';
 import { getWeights } from '../../scoring/weights.js';
 import { storedFacts, rewriteScore } from '../../db/queries/results.js';
 import * as scanQueries from '../../db/queries/scans.js';
-import { vacuum } from '../../db/index.js';
 import { enrichScanWithPsi, PsiUnavailableError } from '../../apis/psi.js';
 import { getConfig } from '../../config.js';
+import { getDb } from '../../db/index.js';
+import { logger } from '../../util/logger.js';
 import { scanSummary } from '../../report/payloads.js';
 import { streamScan } from '../sse.js';
 import { resultsRouter } from './results.js';
@@ -68,6 +69,9 @@ scansRouter.post('/:id/start', (req, res) => {
   const scan = loadScan(req);
   if (isRunning(scan.id)) throw conflict('SCAN_RUNNING', 'scan is already running');
   if (scan.status === 'completed') throw conflict('SCAN_COMPLETED', 'scan has already finished — create a new one');
+  // Starting a cancelled scan would crawl only its leftovers and then report it
+  // `completed`, as if the URLs skipped at cancel time had been checked.
+  if (scan.status === 'cancelled') throw conflict('SCAN_CANCELLED', 'scan was cancelled — create a new one');
 
   startScan(scan.id);
   res.status(202).json({ status: 'running', startedAt: new Date().toISOString() });
@@ -87,6 +91,9 @@ scansRouter.post('/:id/resume', (req, res) => {
 
 scansRouter.post('/:id/cancel', (req, res) => {
   const scan = loadScan(req);
+  if (scan.status === 'completed' || scan.status === 'cancelled') {
+    throw conflict('SCAN_FINISHED', `scan is already ${scan.status}`);
+  }
   cancelScan(scan.id);
   res.json({ status: 'cancelled' });
 });
@@ -99,8 +106,10 @@ scansRouter.delete(
 
     // Filesystem artefacts are not covered by ON DELETE CASCADE.
     await removeScanArtifacts(scan.id);
+    // No VACUUM here: it is synchronous and rewrites the whole file, which froze
+    // every request for 10-15 s on a few-hundred-MB database. SQLite reuses the
+    // freed pages; `node src/cli.js vacuum` reclaims the disk space on demand.
     scanQueries.deleteScan(scan.id);
-    vacuum();
     res.json({ deleted: true, id: scan.id });
   }),
 );
@@ -115,14 +124,19 @@ scansRouter.post('/:id/rescore', (req, res) => {
   let updated = 0;
   let failed = 0;
 
-  for (const row of storedFacts(scan.id)) {
-    try {
-      rewriteScore({ scanId: scan.id, urlId: row.url_id, scored: score(JSON.parse(row.facts_json), { config }) });
-      updated++;
-    } catch {
-      failed++;
+  // One transaction: per-URL commits made rescoring a large scan crawl, and a
+  // failure halfway would leave half the scan on the new weights.
+  getDb().transaction(rows => {
+    for (const row of rows) {
+      try {
+        rewriteScore({ scanId: scan.id, urlId: row.url_id, scored: score(JSON.parse(row.facts_json), { config }) });
+        updated++;
+      } catch (err) {
+        logger.warn({ scanId: scan.id, urlId: row.url_id, err: err.message }, 'rescore failed for URL');
+        failed++;
+      }
     }
-  }
+  })(storedFacts(scan.id));
   finalizeScan(scan.id, { config });
   const after = scanSummary(scan.id);
 
@@ -143,7 +157,11 @@ scansRouter.post(
     try {
       res.json(await enrichScanWithPsi(scan.id, { limit: Number(req.body?.limit) || 25 }));
     } catch (err) {
-      if (err instanceof PsiUnavailableError) throw new ApiError(503, err.code, err.message);
+      if (err instanceof PsiUnavailableError) {
+        // Switched off is the user's choice, not an outage — say so plainly.
+        if (!getConfig().psi.enabled) throw conflict('PSI_DISABLED', 'PageSpeed is turned off — enable it in Settings');
+        throw new ApiError(503, err.code, err.message);
+      }
       throw err;
     }
   }),

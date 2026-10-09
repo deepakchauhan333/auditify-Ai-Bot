@@ -5,12 +5,29 @@ const VIRTUALISE_ABOVE = 200;
 const WINDOW_ROWS = 60;
 const OVERSCAN = 12;
 
+/** Flexible (width-less) columns never shrink below this. */
+const FLEX_MIN_WIDTH = 220;
+
+/**
+ * Fixed columns keep their width and each flexible one keeps at least
+ * `minWidth`. Without a floor, table-layout:fixed hands the flexible URL column
+ * whatever is left — nothing at 1024px — and clips the last columns; with one,
+ * the scroller scrolls sideways instead.
+ */
+function minimumWidth(columns) {
+  return columns.reduce((sum, column) => {
+    const fixed = Number.parseFloat(column.width);
+    if (column.width && /px$/.test(column.width) && Number.isFinite(fixed)) return sum + fixed;
+    return sum + (column.minWidth ?? FLEX_MIN_WIDTH);
+  }, 0);
+}
+
 /**
  * Data table. Above 200 rows it virtualises: a naive 1000-row DOM with badges is
  * roughly 15,000 nodes and scrolling stutters. Column widths are fixed so
  * content can never resize a column mid-scan.
  *
- * columns: [{ key, label, width, align, sortable, render(row) → Node|string }]
+ * columns: [{ key, label, width, minWidth, align, sortable, headerTitle, title(row), render(row) → Node|string }]
  */
 export function createTable({
   columns,
@@ -33,7 +50,7 @@ export function createTable({
   let focusedIndex = -1;
 
   const tbody = el('tbody');
-  const table = el('table', { class: 'dt', style: 'table-layout:fixed' }, [
+  const table = el('table', { class: 'dt', style: `table-layout:fixed;min-width:${minimumWidth(columns)}px` }, [
     el('caption', { class: 'visually-hidden', text: caption }),
     el('colgroup', {}, columns.map(column => el('col', { style: column.width ? `width:${column.width}` : null }))),
     el('thead', {}, [el('tr', {}, columns.map(headerCell))]),
@@ -59,6 +76,7 @@ export function createTable({
       scope: 'col',
       class: `${column.align === 'right' ? 'ta-right' : ''}${column.sortable ? ' sortable' : ''}`,
       'aria-sort': column.sortable ? (active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none') : null,
+      title: column.headerTitle ?? null,
       dataset: column.sortable ? { sortKey: column.key } : {},
     }, [
       column.label,
@@ -239,6 +257,12 @@ export function createTable({
       target?.scrollIntoView({ block: 'nearest' });
     },
     rows: () => data,
+    /** Screens whose filters change what an empty result means say so, rather than one fixed line. */
+    setEmpty(message, action = null) {
+      emptyMessage = message;
+      emptyAction = action;
+      if (!data.length) paint();
+    },
     destroy() {
       disposer.dispose();
       root.remove();

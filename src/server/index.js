@@ -10,6 +10,8 @@ import { mountRoutes } from './routes/index.js';
 import { notFound, errorHandler } from './middleware.js';
 import { requireAuth, authEnabled, bootstrapUserFromEnv } from './auth.js';
 import { countUsers, purgeExpired } from '../db/queries/users.js';
+import { markInterruptedScans } from '../db/queries/scans.js';
+import { appendEvent } from '../db/queries/events.js';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
@@ -71,6 +73,17 @@ export function createApp() {
   return app;
 }
 
+function recoverInterruptedScans() {
+  for (const scanId of markInterruptedScans()) {
+    appendEvent(scanId, {
+      level: 'warn',
+      event: 'scan:paused',
+      message: 'scan was interrupted when the server stopped — resume it to continue',
+    });
+    logger.warn({ scanId }, 'scan was interrupted by a restart — marked paused');
+  }
+}
+
 /**
  * Async even where it throws immediately. A mix of synchronous throw and
  * rejected promise means `startServer().catch(...)` misses the synchronous case
@@ -83,6 +96,7 @@ export async function startServer() {
   migrate(getDb());
   purgeExpired();
   bootstrapUserFromEnv(config);
+  recoverInterruptedScans();
 
   /**
    * The interlock. Binding beyond loopback publishes a crawler trigger: a deep
@@ -147,5 +161,11 @@ export async function startServer() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  startServer().catch(() => process.exit(1));
+  // Listen failures are logged where they happen; a refused config (the
+  // loopback interlock, a missing user) throws before that and would otherwise
+  // exit with nothing on screen to say why.
+  startServer().catch(err => {
+    if (err?.syscall !== 'listen') logger.error({ err: err?.message, code: err?.code }, 'server refused to start');
+    process.exit(1);
+  });
 }

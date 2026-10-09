@@ -1,5 +1,7 @@
 import { Router } from 'express';
-import { getConfig, getDefaults, saveOverrides, mergeConfig, validateSettings, ConfigError } from '../../config.js';
+import {
+  getConfig, getDefaults, getFileConfig, saveOverrides, mergeConfig, validateSettings, validatePatch, ConfigError,
+} from '../../config.js';
 import { getWeights, saveWeights, WeightsError } from '../../scoring/weights.js';
 import { activeScanIds } from '../../engine/runner.js';
 import { ApiError, conflict } from '../middleware.js';
@@ -29,12 +31,12 @@ settingsRouter.get('/', (req, res) => {
 
 settingsRouter.put('/', (req, res) => {
   const patch = req.body ?? {};
-  guardRunningScans(patch);
-  // A client that read '<set>' back must not be able to write it in as the
-  // real token; telegram settings are owned by /api/integrations/telegram.
-  const { telegram, ...safe } = patch;
-  const candidate = mergeConfig(getConfig(), safe);
   try {
+    // Telegram is a locked section here: a client that read '<set>' back must
+    // not be able to write it in as the real token.
+    validatePatch(patch);
+    guardRunningScans(patch);
+    const candidate = mergeConfig(getFileConfig(), patch);
     validateSettings(candidate);
     res.json({ config: withoutSecrets(saveOverrides(candidate)) });
   } catch (err) {

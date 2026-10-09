@@ -7,13 +7,16 @@ import { buildHtmlReport } from '../../report/html.js';
 import { buildPdfReport } from '../../report/pdf.js';
 import { buildActionPlan, actionPlanMarkdown, actionPlanRows, ACTION_PLAN_COLUMNS } from '../../report/actionPlan.js';
 import { getScan } from '../../db/queries/scans.js';
-import { ApiError, notFoundError, asyncRoute, requireIntParam } from '../middleware.js';
+import { columnCsvRows, internalLinkCsvRows, externalLinkCsvRows, redirectCsvRows } from '../../report/bulkExports.js';
+import { ColumnQueryError } from '../../db/queries/columns.js';
+import { getConfig } from '../../config.js';
+import { ApiError, badRequest, notFoundError, asyncRoute, requireIntParam } from '../middleware.js';
+import { logger } from '../../util/logger.js';
 
 function* taskCsvRows(plan) {
   yield csvRow(ACTION_PLAN_COLUMNS);
   for (const row of actionPlanRows(plan)) yield csvRow(row);
 }
-import { logger } from '../../util/logger.js';
 
 export const exportRouter = Router();
 
@@ -50,6 +53,47 @@ exportRouter.get(
     });
   }),
 );
+
+/** The column tab on screen — same tab, filter and search — as a spreadsheet. */
+exportRouter.get(
+  '/:id/export.columns.csv',
+  asyncRoute(async (req, res) => {
+    const scan = scanOr404(req);
+    const tab = String(req.query.tab ?? '');
+    const filter = String(req.query.filter ?? 'all');
+    let rows;
+    try {
+      const body = columnCsvRows({
+        scanId: scan.id,
+        tab,
+        filter,
+        search: req.query.search || null,
+        scoring: { ...getConfig().scoring, ...(scan.configJson?.scoring ?? {}) },
+      });
+      // Generators are lazy; pull the header now so a bad tab is a 400, not a broken download.
+      const header = body.next();
+      rows = (function* withHeader() { yield header.value; yield* body; }());
+    } catch (err) {
+      if (err instanceof ColumnQueryError) throw badRequest(err.code, err.message);
+      throw err;
+    }
+    await streamGenerator(res, rows, { contentType: 'text/csv; charset=utf-8', download: filename(scan, `${tab}-${filter}.csv`) });
+  }),
+);
+
+for (const [name, rows] of [
+  ['links', internalLinkCsvRows],
+  ['external-links', externalLinkCsvRows],
+  ['redirects', redirectCsvRows],
+]) {
+  exportRouter.get(
+    `/:id/export.${name}.csv`,
+    asyncRoute(async (req, res) => {
+      const scan = scanOr404(req);
+      await streamGenerator(res, rows(scan.id), { contentType: 'text/csv; charset=utf-8', download: filename(scan, `${name}.csv`) });
+    }),
+  );
+}
 
 exportRouter.get(
   '/:id/export.bots.csv',

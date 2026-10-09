@@ -1,12 +1,15 @@
 import { el, fmt, debounce, createDisposer, copyToClipboard } from '../util.js';
 import { api } from '../api.js';
 import { createTable } from '../components/table.js';
-import { problemBadge, emptyState } from '../components/ui.js';
+import { emptyState, notFoundState } from '../components/ui.js';
 import { openUrlDrawer } from './urlDetail.js';
 import { notify, notifyError } from '../components/toast.js';
 import { setActiveScan } from '../store.js';
+import { replaceHashQuery } from '../hashQuery.js';
+import { GLOSSARY } from '../present.js';
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low'];
+const FILTER_DEFAULTS = { severity: '', code: '', search: '', sort: 'severity', dir: 'asc', page: 1 };
 
 /**
  * Every finding on its own line, rather than the per-code cards on `/problems`.
@@ -25,15 +28,32 @@ export async function issuesScreen({ params, query }) {
     severity: query.severity ?? '',
     code: query.code ?? '',
     search: query.search ?? '',
-    sort: query.sort ?? 'severity',
-    dir: query.dir ?? 'asc',
-    page: 1,
+    sort: query.sort ?? FILTER_DEFAULTS.sort,
+    dir: query.dir ?? FILTER_DEFAULTS.dir,
+    page: Math.max(1, Number(query.page) || 1),
   };
 
   let totals = { critical: 0, high: 0, medium: 0, low: 0, all: 0 };
   let loaded = [];
 
-  const problems = await api.problems(scanId).then(result => result.items).catch(() => []);
+  let scanMissing = false;
+  const [problems] = await Promise.all([
+    api.problems(scanId).then(result => result.items).catch(() => []),
+    api.scan(scanId).catch(err => {
+      if (err.status === 404) scanMissing = true;
+      else notifyError(err, 'Could not load this scan');
+    }),
+  ]);
+  if (scanMissing) {
+    return {
+      el: el('div', { class: 'screen stack' }, [
+        el('h1', { class: 'page-title', text: 'All issues' }),
+        notFoundState(`There is no scan #${scanId}. It may have been deleted.`),
+      ]),
+      destroy: () => disposer.dispose(),
+      title: 'Scan not found',
+    };
+  }
 
   const searchInput = el('input', { class: 'input', type: 'search', placeholder: 'Filter by URL…', value: filters.search });
   const severitySelect = el('select', { class: 'input input--sm' }, [
@@ -75,8 +95,18 @@ export async function issuesScreen({ params, query }) {
         sortable: true,
         render: row => el('span', { class: `sev-tag sev-tag--${row.severity}`, text: row.severity }),
       },
-      { key: 'code', label: 'Code', width: '190px', sortable: true, render: row => problemBadge(row.code, row.severity, { title: row.title }) },
-      { key: 'title', label: 'Problem', width: '230px', class: 'ellipsis', title: row => row.title, render: row => row.title },
+      // The title leads; the code is kept, small, for searching and sorting.
+      { key: 'title', label: 'Problem', width: '260px', class: 'ellipsis', title: row => `${row.title} (${row.code})`, render: row => row.title },
+      {
+        key: 'code',
+        label: 'Code',
+        width: '170px',
+        sortable: true,
+        class: 'mono micro dim ellipsis',
+        headerTitle: 'Check code — use it to search the docs or filter the URL explorer',
+        title: row => row.code,
+        render: row => row.code,
+      },
       { key: 'url', label: 'URL', class: 'url mono ellipsis', sortable: true, title: row => row.url, render: row => row.url },
       {
         key: 'evidence',
@@ -92,8 +122,9 @@ export async function issuesScreen({ params, query }) {
         width: '70px',
         align: 'right',
         sortable: true,
-        title: row => (row.blocked ? 'Hard-fail: this page cannot be indexed as-is' : `Page scores ${row.score} / 100`),
-        render: row => (row.blocked ? el('span', { style: 'color:var(--bad)', text: 'blk' }) : String(row.score ?? '—')),
+        headerTitle: 'The page’s overall score, out of 100',
+        title: row => (row.blocked ? GLOSSARY.blockedScore : `Page scores ${row.score} / 100`),
+        render: row => (row.blocked ? el('span', { style: 'color:var(--bad)', text: 'Blocked' }) : String(row.score ?? '—')),
       },
     ],
     rows: [],
@@ -124,6 +155,7 @@ export async function issuesScreen({ params, query }) {
   }
 
   async function load() {
+    replaceHashQuery({ ...filters }, FILTER_DEFAULTS);
     try {
       const result = await api.issues(scanId, {
         page: filters.page,
@@ -155,11 +187,14 @@ export async function issuesScreen({ params, query }) {
     load();
   });
 
-  disposer.listen(searchInput, 'input', debounce(() => {
+  const searchChanged = debounce(() => {
     filters.search = searchInput.value.trim();
     filters.page = 1;
     load();
-  }, 200));
+  }, 200);
+  disposer.listen(searchInput, 'input', searchChanged);
+  // A keystroke just before navigating away must not rewrite the next screen's URL.
+  disposer.add(() => searchChanged.cancel());
 
   for (const [node, key] of [[severitySelect, 'severity'], [codeSelect, 'code']]) {
     disposer.listen(node, 'change', () => {

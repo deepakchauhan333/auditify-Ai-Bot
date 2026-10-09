@@ -187,17 +187,22 @@ export function bootstrapUserFromEnv(config = getConfig()) {
 export function requireAuth(req, res, next) {
   if (!authEnabled()) return next();
 
+  // Express matches routes case-insensitively, so `/API/settings` reaches the
+  // settings router. The gate has to compare the same way or it waves those
+  // requests through unauthenticated.
+  const path = req.path.toLowerCase();
+
   // Public paths still resolve the session when one is present. /api/health has
   // to answer a load balancer without credentials, but it should say more to
   // someone who is signed in, and it cannot do that if req.user is never set.
-  if (PUBLIC_PATHS.has(req.path)) {
+  if (PUBLIC_PATHS.has(path)) {
     const session = users.getSession(parseCookies(req.headers.cookie)[SESSION_COOKIE] ?? '');
     if (session && !session.expired) req.user = { username: session.username };
     return next();
   }
   // Everything outside /api is the static shell, which reveals nothing on its
   // own — the screens are empty until an API call succeeds.
-  if (!req.path.startsWith('/api/')) return next();
+  if (!path.startsWith('/api/')) return next();
 
   const jar = parseCookies(req.headers.cookie);
   const session = users.getSession(jar[SESSION_COOKIE] ?? '');

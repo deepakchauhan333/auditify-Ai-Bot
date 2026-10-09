@@ -1,7 +1,8 @@
-import { el, fmt, createDisposer, copyToClipboard } from '../util.js';
+import { el, fmt, debounce, createDisposer, copyToClipboard } from '../util.js';
 import { api } from '../api.js';
 import { emptyState, panel, metricCard } from '../components/ui.js';
 import { notify, notifyError } from '../components/toast.js';
+import { replaceHashQuery } from '../hashQuery.js';
 
 /**
  * S13 — URL library. Every URL ever crawled, per site, split into folders, with
@@ -12,10 +13,10 @@ import { notify, notifyError } from '../components/toast.js';
  * into a spreadsheet, a ticket, or another tool. Everything here is plain text
  * by design: one URL per line, no numbering, no bullets, nothing to strip out.
  */
-export async function libraryScreen({ params, query, navigate }) {
+export async function libraryScreen({ params, query }) {
   const disposer = createDisposer();
   const selected = params.domain ? decodeURIComponent(params.domain) : null;
-  const filter = (query.q ?? '').trim().toLowerCase();
+  const initialFilter = (query.q ?? '').trim().toLowerCase();
 
   let index;
   try {
@@ -75,6 +76,7 @@ export async function libraryScreen({ params, query, navigate }) {
   }
 
   if (library) {
+    let filter = initialFilter;
     const search = el('input', {
       class: 'input input--sm',
       type: 'search',
@@ -82,25 +84,30 @@ export async function libraryScreen({ params, query, navigate }) {
       value: filter,
       'aria-label': `Filter ${domain} URLs`,
     });
-    disposer.listen(search, 'input', () => {
-      // Through the router so the filter survives a reload and can be shared.
-      navigate(`/library/${encodeURIComponent(domain)}?q=${encodeURIComponent(search.value.trim())}`, { replace: true });
-    });
+    const results = el('div', { class: 'stack' });
 
-    const matching = folder => (filter
-      ? folder.urls.filter(row => row.url.toLowerCase().includes(filter))
-      : folder.urls);
+    const visibleFolders = () => {
+      const matching = folder => (filter
+        ? folder.urls.filter(row => row.url.toLowerCase().includes(filter))
+        : folder.urls);
+      return library.folders
+        .map(folder => ({ ...folder, urls: matching(folder) }))
+        .filter(folder => folder.urls.length)
+        .map(folder => ({ ...folder, plain: folder.urls.map(row => row.url).join('\n'), count: folder.urls.length }));
+    };
 
-    const visible = library.folders
-      .map(folder => ({ ...folder, urls: matching(folder) }))
-      .filter(folder => folder.urls.length)
-      .map(folder => ({ ...folder, plain: folder.urls.map(row => row.url).join('\n'), count: folder.urls.length }));
+    const copyAllButton = el('button', {
+      class: 'btn btn--sm btn--primary',
+      onclick: () => copy(
+        visibleFolders().flatMap(folder => folder.urls.map(row => row.url)).join('\n'),
+        filter ? `${domain}, filtered` : domain,
+      ),
+    }, ['Copy']);
 
-    const everything = visible.flatMap(folder => folder.urls.map(row => row.url)).join('\n');
-    const shown = visible.reduce((sum, folder) => sum + folder.count, 0);
-
-    body.append(
-      el('div', { class: 'grid-metrics' }, [
+    function renderResults() {
+      const visible = visibleFolders();
+      const shown = visible.reduce((sum, folder) => sum + folder.count, 0);
+      results.replaceChildren(el('div', { class: 'grid-metrics' }, [
         metricCard({ label: 'URLs held', value: fmt.int(library.urlCount), sub: domain }),
         metricCard({ label: 'Folders', value: fmt.int(library.folders.length) }),
         metricCard({
@@ -108,11 +115,46 @@ export async function libraryScreen({ params, query, navigate }) {
           value: fmt.int(shown),
           sub: filter ? `filtered by "${filter}"` : 'one URL per line',
         }),
-      ]),
+      ]));
 
+      if (library.truncated) {
+        results.append(el('p', { class: 'dim micro', text: `Showing the first ${fmt.int(library.urlCount)} URLs. Use the .txt link for the rest.` }));
+      }
+      if (!visible.length) results.append(emptyState(`No URL here contains "${filter}".`));
+
+      for (const folder of visible) {
+        const list = el('ul', { class: 'library-urls mono' }, folder.urls.map(row => el('li', {}, [
+          el('a', { class: 'library-url', href: row.url, target: '_blank', rel: 'noopener' }, [row.url]),
+        ])));
+
+        results.append(panel(
+          `${folder.name}  ·  ${fmt.int(folder.count)}`,
+          // Collapsed by default. A site with sixty folders is a wall of links
+          // otherwise, and the count is what you scan for first.
+          el('details', { class: 'library-folder', open: visible.length <= 3 }, [
+            el('summary', { class: 'library-folder-summary' }, [`Show ${fmt.int(folder.count)} URL${folder.count === 1 ? '' : 's'}`]),
+            list,
+          ]),
+          copyButton(folder.plain, folder.name),
+        ));
+      }
+    }
+
+    // Filtered in place: navigating on every keystroke rebuilt the screen and
+    // took focus out of the box after the first character.
+    const filterChanged = debounce(() => {
+      filter = search.value.trim().toLowerCase();
+      // In the hash so the filter survives a reload and can be shared.
+      replaceHashQuery({ q: filter });
+      renderResults();
+    }, 120);
+    disposer.listen(search, 'input', filterChanged);
+    disposer.add(() => filterChanged.cancel());
+
+    body.append(
       el('div', { class: 'row library-actions' }, [
         search,
-        copyButton(everything, filter ? `${domain}, filtered` : domain, { primary: true }),
+        copyAllButton,
         el('a', {
           class: 'btn btn--sm',
           href: `/api/library/${encodeURIComponent(domain)}/urls.txt?download=1`,
@@ -124,32 +166,9 @@ export async function libraryScreen({ params, query, navigate }) {
           rel: 'noopener',
         }, ['Open as text']),
       ]),
+      results,
     );
-
-    if (library.truncated) {
-      body.append(el('p', { class: 'dim micro', text: `Showing the first ${fmt.int(library.urlCount)} URLs. Use the .txt link for the rest.` }));
-    }
-
-    if (!visible.length) {
-      body.append(emptyState(`No URL here contains "${filter}".`));
-    }
-
-    for (const folder of visible) {
-      const list = el('ul', { class: 'library-urls mono' }, folder.urls.map(row => el('li', {}, [
-        el('a', { class: 'library-url', href: row.url, target: '_blank', rel: 'noopener' }, [row.url]),
-      ])));
-
-      body.append(panel(
-        `${folder.name}  ·  ${fmt.int(folder.count)}`,
-        // Collapsed by default. A site with sixty folders is a wall of links
-        // otherwise, and the count is what you scan for first.
-        el('details', { class: 'library-folder', open: visible.length <= 3 }, [
-          el('summary', { class: 'library-folder-summary' }, [`Show ${fmt.int(folder.count)} URL${folder.count === 1 ? '' : 's'}`]),
-          list,
-        ]),
-        copyButton(folder.plain, folder.name),
-      ));
-    }
+    renderResults();
   }
 
   const root = el('div', { class: 'screen stack' }, [

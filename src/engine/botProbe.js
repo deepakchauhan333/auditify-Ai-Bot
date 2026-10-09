@@ -121,10 +121,14 @@ export function assessProbe({ bot, robotsResult, fetchResult, baseline, contentB
   const length = fetchResult.body.length;
   const challenge = detectChallenge(fetchResult);
 
+  // A 404 or 500 that the real browser gets too is a broken page, not this bot
+  // being turned away. Counting it as blocked put 36 bots in the "blocked"
+  // column of every dead URL. `baseline === null` means this is the browser.
+  const failsForEveryone = !baseline || baseline.httpStatus === status;
   switch (classifyStatus(status)) {
     case 'rate-limited':
       flags.push(FLAGS.RATE_LIMITED);
-      outcomes.add('blocked');
+      outcomes.add(failsForEveryone ? 'error' : 'blocked');
       break;
     case 'waf-block':
       flags.push(FLAGS.WAF_BLOCK);
@@ -132,7 +136,7 @@ export function assessProbe({ bot, robotsResult, fetchResult, baseline, contentB
       break;
     case 'http-error':
       flags.push(FLAGS.HTTP_ERROR);
-      outcomes.add('blocked');
+      outcomes.add(failsForEveryone ? 'error' : 'blocked');
       break;
     default:
       break;

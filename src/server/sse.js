@@ -1,7 +1,9 @@
 import { scanBus } from '../engine/runner.js';
-import { listEvents } from '../db/queries/events.js';
+import { listEvents, recentEvents } from '../db/queries/events.js';
 import { getConfig } from '../config.js';
 import { logger } from '../util/logger.js';
+
+const REPLAY_LIMIT = 1000;
 
 /**
  * Per-scan event stream. Clients reconnect with `Last-Event-ID` and the server
@@ -28,7 +30,12 @@ export function streamScan(req, res, scanId) {
 
   const lastEventId = Number.parseInt(req.headers['last-event-id'] ?? req.query.lastEventId ?? '0', 10) || 0;
   try {
-    for (const stored of listEvents(scanId, { afterId: lastEventId, limit: 1000 })) {
+    // A reconnect resumes exactly after its cursor. A fresh subscriber gets the
+    // newest events: the oldest 1,000 of a long scan say nothing about now.
+    const replay = lastEventId
+      ? listEvents(scanId, { afterId: lastEventId, limit: REPLAY_LIMIT })
+      : recentEvents(scanId, REPLAY_LIMIT);
+    for (const stored of replay) {
       write(stored.id, stored.event ?? 'scan:log', stored.data ?? { message: stored.message });
     }
   } catch (err) {

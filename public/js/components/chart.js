@@ -5,7 +5,8 @@ let defaultsApplied = false;
 
 function applyDefaults() {
   if (defaultsApplied || typeof Chart === 'undefined') return;
-  Chart.defaults.font.family = "'JetBrains Mono', monospace";
+  Chart.defaults.font.family = getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim()
+    || "'JetBrains Mono', monospace";
   Chart.defaults.font.size = 11;
   Chart.defaults.color = TOKENS.fg2;
   Chart.defaults.borderColor = TOKENS.line;
@@ -71,7 +72,9 @@ export function createChart({ type, data, options = {}, ariaLabel, fallbackText,
   };
 }
 
-const GRID = { color: TOKENS.line, drawTicks: false };
+// A function, not a constant: module code runs before main.js syncs TOKENS
+// with the active theme, so a constant would freeze the default palette.
+const grid = () => ({ color: TOKENS.line, drawTicks: false });
 
 export function distributionChart(distribution) {
   const labels = ['excellent', 'good', 'needs-work', 'poor', 'critical'];
@@ -84,7 +87,7 @@ export function distributionChart(distribution) {
       datasets: [{ data: values, backgroundColor: labels.map(label => GRADE_COLORS[label]), borderWidth: 0, borderRadius: 3 }],
     },
     options: {
-      scales: { y: { beginAtZero: true, grid: GRID }, x: { grid: { display: false } } },
+      scales: { y: { beginAtZero: true, grid: grid() }, x: { grid: { display: false } } },
       plugins: { tooltip: { callbacks: { label: context => `${context.parsed.y} URLs` } } },
     },
   });
@@ -107,7 +110,7 @@ export function problemsChart(problems) {
     },
     options: {
       indexAxis: 'y',
-      scales: { x: { beginAtZero: true, grid: GRID }, y: { grid: { display: false } } },
+      scales: { x: { beginAtZero: true, grid: grid() }, y: { grid: { display: false } } },
       plugins: { tooltip: { callbacks: { label: context => `${context.parsed.x} URLs affected` } } },
     },
   });
@@ -133,8 +136,8 @@ export function parityScatter(urls) {
     },
     options: {
       scales: {
-        x: { type: 'logarithmic', title: { display: true, text: 'raw words' }, grid: GRID },
-        y: { type: 'logarithmic', title: { display: true, text: 'rendered words' }, grid: GRID },
+        x: { type: 'logarithmic', title: { display: true, text: 'raw words' }, grid: grid() },
+        y: { type: 'logarithmic', title: { display: true, text: 'rendered words' }, grid: grid() },
       },
       plugins: {
         tooltip: {
@@ -159,13 +162,13 @@ export function timelineChart(points) {
       datasets: [{
         data: points.map(point => point.value),
         borderColor: TOKENS.accent,
-        backgroundColor: 'rgba(77,163,255,0.12)',
+        backgroundColor: `${TOKENS.accent}1f`,
         borderWidth: 2,
         fill: true,
         tension: 0.25,
         pointRadius: 0,
       }],
     },
-    options: { scales: { y: { beginAtZero: true, grid: GRID }, x: { grid: { display: false } } } },
+    options: { scales: { y: { beginAtZero: true, grid: grid() }, x: { grid: { display: false } } } },
   });
 }

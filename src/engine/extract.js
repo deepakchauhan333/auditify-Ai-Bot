@@ -2,7 +2,7 @@ import { loadHtml, extractReadable, normalizeWhitespace, truncate } from '../uti
 import { extractSignals, findPlaceholderText } from './htmlSignals.js';
 import { readability } from '../util/readability.js';
 import { sketch } from '../util/nearDuplicate.js';
-import { resolveUrl, isSameOrigin, isThirdParty, normalize } from '../util/url.js';
+import { resolveUrl, isSameOrigin, isSameSite, isThirdParty, normalize } from '../util/url.js';
 
 const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
 
@@ -56,7 +56,7 @@ function extractJsonLd($) {
  * graph is what orphan-page, crawl-depth and internal-link-score analysis is
  * built from, and anchor text is a ranking signal in its own right.
  */
-function extractLinks($, baseUrl) {
+function extractLinks($, baseUrl, { includeSubdomains = false } = {}) {
   const internal = new Map();
   const external = new Set();
   let total = 0;
@@ -74,7 +74,10 @@ function extractLinks($, baseUrl) {
     const isNofollow = /\bnofollow\b/i.test(rel);
     if (isNofollow) nofollow++;
 
-    if (!isSameOrigin(resolved, baseUrl)) {
+    // With subdomains in scope, blog.example.com is part of example.com's site:
+    // its links feed the graph and the crawl instead of the outbound checker.
+    const internalLink = includeSubdomains ? isSameSite(resolved, baseUrl) : isSameOrigin(resolved, baseUrl);
+    if (!internalLink) {
       external.add(resolved);
       return;
     }
@@ -141,7 +144,7 @@ function findMixedContent($, baseUrl) {
  * HTML → facts. The same function runs over raw HTML and the rendered DOM, which
  * is what makes the parity diff a like-for-like comparison.
  */
-export function extractFacts(html, { baseUrl }) {
+export function extractFacts(html, { baseUrl, includeSubdomains = false }) {
   const $ = loadHtml(html ?? '');
 
   const canonicalHref = $('link[rel~="canonical" i]').first().attr('href');
@@ -152,7 +155,8 @@ export function extractFacts(html, { baseUrl }) {
   const facts = {
     title: normalizeWhitespace($('title').first().text()) || null,
     metaDescription: metaContent($, 'description'),
-    metaRobots: robotsDirectives.length ? robotsDirectives.join(', ') : null,
+    // Display string only, so repeats read once; metaRobotsList keeps every tag for MULTIPLE_ROBOTS_META.
+    metaRobots: robotsDirectives.length ? [...new Set(robotsDirectives)].join(', ') : null,
     metaRobotsList: robotsDirectives,
     canonical: canonicalHref ? resolveUrl(canonicalHref, baseUrl) : null,
     canonicalRaw: canonicalHref ?? null,
@@ -161,7 +165,7 @@ export function extractFacts(html, { baseUrl }) {
     h1: headings.h1[0] ?? null,
     h1Count: headings.h1.length,
     jsonld,
-    links: extractLinks($, baseUrl),
+    links: extractLinks($, baseUrl, { includeSubdomains }),
     images: extractImages($),
     og: {
       title: propertyContent($, 'og:title'),
@@ -209,7 +213,7 @@ export function extractFacts(html, { baseUrl }) {
   facts.textSample = truncate(readable.text, 400);
   // Links that survive chrome stripping. The soft-404 signature is "no
   // same-origin links other than nav", so it needs this count, not the total.
-  facts.contentLinks = extractLinks($, baseUrl);
+  facts.contentLinks = extractLinks($, baseUrl, { includeSubdomains });
 
   // Placeholder text is the one signal that needs the stripped text — a "coming
   // soon" in a footer is boilerplate, in the body it is an unfinished page.

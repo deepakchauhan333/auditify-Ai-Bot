@@ -112,6 +112,24 @@
     "verify": "In devtools console: `document.querySelector('meta[name=description]').content.length`",
     "searchQuery": "meta description length 155 characters truncation best practice"
   },
+  "ENCODED_ENTITY_IN_SNIPPET": {
+    "severity": "medium",
+    "category": "content",
+    "effort": "low",
+    "impact": "Search results show a literal \"&amp;\" (or similar) in this page's title or description.",
+    "title": "HTML entity shown literally in title or description",
+    "why": "The text was HTML-encoded twice, so after a browser or search engine decodes it once, \"&amp;\" is still there. Google prints it exactly like that in the result, which looks broken next to competitors.",
+    "cause": "A CMS or template escapes a value that was already escaped — typically \"&\" typed in an SEO plugin field and escaped again by the theme.",
+    "fix": "Escape the title and description exactly once.",
+    "how": [
+      "View the page source and find the <title> or meta description: it will contain \"&amp;amp;\" (or \"&amp;quot;\" and so on).",
+      "Find where the value is escaped twice — usually the theme escapes a field the SEO plugin already escaped.",
+      "Remove one of the two escaping steps, or store the plain character in the field.",
+      "Re-scan and confirm the evidence no longer shows an entity."
+    ],
+    "verify": "View source: the title should contain \"&amp;\" at most once per ampersand, never \"&amp;amp;\".",
+    "searchQuery": "double encoded ampersand title tag &amp;amp; fix"
+  },
   "TITLE_MATCHES_H1": {
     "severity": "low",
     "category": "structure",

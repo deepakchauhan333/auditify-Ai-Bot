@@ -12,7 +12,8 @@
 - Status codes: `200` ok · `201` created · `202` accepted (async started) · `400` validation · `404` not found · `409` conflict (e.g. scan already running) · `500` server
 - Timestamps: ISO 8601 UTC strings
 - Pagination: `?page=1&limit=50`, response carries `{ items, page, limit, total, totalPages }`
-- The server binds to `127.0.0.1` only. No auth layer — it is a local tool. **Do not add a `0.0.0.0` bind option**; that would expose an unauthenticated crawler-trigger endpoint to the network.
+- Bad input is always a `400` with a named code, never a `500`: `INVALID_JSON` (unparseable body), `TOO_LARGE`, `INVALID_VALUE`, `INVALID_ID`. A `500` is always `INTERNAL` with no internal detail.
+- The server binds to `127.0.0.1` by default. Optional sign-in (`/api/auth/*`, see DEPLOY.md) exists for deployments; the server **refuses to start** on a non-loopback host unless auth is enabled and a user exists. The auth gate compares paths case-insensitively, as Express routes them.
 
 ---
 
@@ -108,7 +109,8 @@ Creates a scan in `created` state. Does **not** start it.
   "botKeys": ["googlebot-smartphone", "bingbot-desktop", "gptbot", "claudebot"],
   "config": {
     "engine":  { "renderConcurrency": 6, "perDomainRps": 10 },
-    "capture": { "screenshots": false }
+    "capture": { "screenshots": false },
+    "crawl":   { "followLinks": true, "maxDepth": 3, "exclude": ["/cart"] }
   },
   "ownershipAck": true }
 ```
@@ -119,10 +121,12 @@ flattened form. The merged result is frozen into `scans.config_json` at creation
 so a mid-scan settings change cannot alter a running scan's behaviour.
 
 Rules:
-- `urls` max 10,000. Over that → `400 URL_LIMIT`.
-- `ownershipAck` must be `true` when `config.safety.requireOwnershipAck` is on → else `400 OWNERSHIP_ACK_REQUIRED`.
-- `chrome-baseline` is force-added to `botKeys` and cannot be removed.
-- `mode: "quick"` forces `botKeys` to core bots only.
+- `urls` is pasted text or an array of strings (anything else → `400 INVALID_VALUE`), at most `engine.maxUrlsPerScan` (100,000) → else `400 URL_LIMIT`.
+- `config` may only touch `engine`, `capture`, `crawl` and `externalLinks` → else `400 SETTING_LOCKED`. Keys and types are checked against `config.default.json` (`400 UNKNOWN_SETTING` / `INVALID_VALUE`), the Settings limits apply (`400 UNSAFE_RATE`…), and the result is clamped — a request can never switch off the ownership check or exceed the rate cap.
+- `ownershipAck` must be `true` when `safety.requireOwnershipAck` is on → else `400 OWNERSHIP_ACK_REQUIRED`.
+- `chrome-baseline` is force-added to `botKeys` and cannot be removed. `botKeys: null` uses the mode's default (quick → core bots); an explicit list wins in every mode.
+
+**Crawling a site (`config.crawl.followLinks: true`).** `urls` holds the start URL(s); internal links are followed breadth-first. A link is queued only when it is on the same origin (or, with `sameOriginOnly: false`, any subdomain of the same registrable domain), within `maxDepth` clicks, under `maxUrlLength`, not a skipped file type (`skipExtensions`), not a query-string URL when `ignoreQueryStrings`, matches an `include` pattern (if any) and no `exclude` pattern (regular expressions, case-insensitive; exclude wins), is not `nofollow` unless `followNofollow`, and — with `respectRobots` (the default) — is allowed by robots.txt for Googlebot. Each discovered URL's depth is stored, so a resume continues at the right depth. What was left out, by reason, is in `summary.crawl`.
 
 Response `201`: the full scan object with `urlTotal` and the deduped count.
 
@@ -145,17 +149,23 @@ Full scan object including `configJson`, `botKeys`, `weightsVersion`, and
 
 ### `POST /api/scans/:id/start`
 
-`202 Accepted`. `409` if already `running`. Returns `{ "status": "running", "startedAt": "..." }`.
+`202 Accepted`. `409 SCAN_RUNNING` if already running; `409 SCAN_COMPLETED` / `409 SCAN_CANCELLED` if finished. Returns `{ "status": "running", "startedAt": "..." }`.
 
 ### `POST /api/scans/:id/pause` · `/resume` · `/cancel`
 
 `200` with the new status. Pause lets in-flight URLs finish, then stops
-dequeuing. Cancel is irreversible and marks remaining URLs `skipped`.
+dequeuing. Cancel is irreversible and marks remaining URLs `skipped`; cancelling a
+finished scan is `409 SCAN_FINISHED`.
+
+A scan left `running` by a server that stopped mid-crawl is marked `paused` at the
+next boot (with a `scan:paused` event saying why), so `/resume` continues it from its
+checkpoint. It is never restarted automatically.
 
 ### `DELETE /api/scans/:id`
 
-Deletes the scan, cascades all child rows, removes filesystem artefacts, runs
-`VACUUM`. `409` if the scan is `running`.
+Deletes the scan, cascades all child rows, removes filesystem artefacts. `409` if
+the scan is running or paused. No `VACUUM`: it blocked every request for seconds on
+a large database; `node src/cli.js vacuum` reclaims the disk space on demand.
 
 ### `POST /api/scans/:id/rescore`
 
@@ -200,6 +210,33 @@ ok + blocked + blind + divergent + error === probedCount
 `probedCount` excludes `skipped` rows and is per-bot, not the scan URL total —
 a bot enabled mid-scan has a lower `probedCount` than one enabled from the start.
 The UI relies on this invariant to render stacked bars — assert it in a test.
+
+`summary.crawl` (null for a list scan): `{ followLinks, discovered, skipped: { robots, "depth-limit", excluded, "not-included", "off-site", "file-type", "query-string", "url-too-long", nofollow, limit }, skippedTotal, samples }`, with up to 20 example URLs per reason.
+
+### `GET /api/scans/:id/columns` · `GET /api/scans/:id/columns/:tab`
+
+Screaming Frog-style column views. `/columns` lists the tabs with their filters and
+sorts. `/columns/:tab?filter=&sort=&dir=&search=&page=&limit=` returns one row per
+crawled URL plus every filter's count:
+
+```json
+{ "tab": "titles", "filter": "too-long", "items": [{ "urlId": 7, "url": "...", "title": "...", "titleLength": 71 }],
+  "total": 12, "page": 1, "limit": 100, "totalPages": 1,
+  "filters": [{ "id": "all", "label": "All", "count": 940 }, { "id": "missing", "label": "Missing", "count": 3 }] }
+```
+
+Tabs: `response-codes`, `titles`, `meta-description`, `h1`, `canonicals`, `directives`,
+`hreflang`, `images`, `content`. Length limits come from the scan's own `scoring` config.
+Unknown tab/filter/sort → `400 INVALID_TAB` / `INVALID_FILTER` / `INVALID_SORT`.
+
+### `GET /api/scans/:id/ai-visibility`
+
+Which AI crawlers can read the site, grouped by role: `training`, `search` (the index an
+assistant cites from), `user-fetch` (live fetch for a user) and `control` (robots token
+only). Per bot: `probed, ok, blocked, blind, divergent, error, robotsDisallowed, wafBlocked,
+readablePct`. Also `answerReachPct` (mean readable % across fetching search and
+live-fetch bots), `pages.jsOnly` (`null` when the scan did not render), `pages.nosnippet`,
+`llmsTxt` per domain, and `findings`: plain-language `{ level: ok|info|warn|critical, text }`.
 
 ### `GET /api/scans/:id/urls`
 
@@ -592,6 +629,17 @@ Columns: `rank, code, title, severity, advisory, category, effort,
 urls_affected, url_share_pct, occurrences, avg_score_gain,
 points_per_affected_url, why, cause, how, verify, sample_urls, search_url`.
 
+### `GET /api/scans/:id/export.columns.csv?tab=&filter=&search=`
+
+The column view on screen as CSV — same tab, filter and search. `400` for an unknown tab or filter.
+
+### `GET /api/scans/:id/export.links.csv` · `export.external-links.csv` · `export.redirects.csv`
+
+Bulk exports, streamed. Links: `from_url, to_url, anchor, nofollow, in_raw_html, to_status` —
+`in_raw_html = 0` marks a link that exists only after JavaScript. External links add the
+outbound check's `status, error, final_url`. Redirects: one row per redirecting URL with
+the whole chain, hop by hop.
+
 ### `GET /api/scans/:id/export.md`
 
 The action plan as Markdown, for a ticket or a PR description.
@@ -607,8 +655,9 @@ The action plan as Markdown, for a ticket or a PR description.
 ```
 
 ```json
-{ "scanA": { "id": 12, "name": "...", "avgScore": 58.1, "finishedAt": "..." },
-  "scanB": { "id": 14, "name": "...", "avgScore": 64.2, "finishedAt": "..." },
+{ "scanA": { "id": 12, "name": "...", "mode": "standard", "avgScore": 58.1, "finishedAt": "..." },
+  "scanB": { "id": 14, "name": "...", "mode": "standard", "avgScore": 64.2, "finishedAt": "..." },
+  "modeMismatch": false,
   "avgScoreDelta": 6.1,
   "urls": { "improved": 210, "regressed": 64, "unchanged": 698, "added": 22, "removed": 9 },
   "problemDelta": [{ "code": "CSS_BLOCKED", "before": 96, "after": 0, "delta": -96 }],
@@ -617,7 +666,8 @@ The action plan as Markdown, for a ticket or a PR description.
 ```
 
 URLs are matched on `normalized_url`. Scans of different sites produce a
-`400 SCAN_MISMATCH`.
+`400 SCAN_MISMATCH`. `modeMismatch` is true when the modes differ: quick mode does not
+render, so its scores are not comparable with a standard or deep scan.
 
 ---
 
@@ -632,6 +682,9 @@ shape. `PUT` writes only the diff to `config.json`. Validation:
 - `engine.renderConcurrency` clamped to 1–16
 - `bots.chromeVersion` must match `\d+\.\d+\.\d+\.\d+`
 - Changing `engine.*` mid-scan returns `409 SCAN_RUNNING`
+- The body must be an object of known keys, each with its default's type (`400 UNKNOWN_SETTING` / `INVALID_VALUE`); numbers must be non-negative; `crawl.include` / `crawl.exclude` must be valid regular expressions
+- `server`, `paths`, `auth` and `telegram` cannot be changed here → `400 SETTING_LOCKED` (edit `config.json`; Telegram has `/api/integrations/telegram`)
+- Saving never copies environment-provided values (port, database path, tokens) into `config.json`
 
 ### `GET /api/settings/weights` · `PUT /api/settings/weights`
 
@@ -667,11 +720,23 @@ Two forms, no multipart parser and therefore no extra dependency:
   so a multi-gigabyte log never lands in memory on either side.
 - **Local path.** `{"path": "C:/logs/access.log", "name": "March"}` analyses a
   file already on this machine. This is a local tool with filesystem access, and
-  for the file sizes involved it is the form people will actually use.
+  for the file sizes involved it is the form people will actually use. Refused
+  with `403 PATH_INPUT_DISABLED` when the server is bound beyond loopback — then
+  it would let any signed-in user read files off the server.
+- A urlencoded or multipart body is `400 INVALID_UPLOAD` (it used to create an empty analysis).
+
+Verification: a hit claiming to be a bot is `verified`, `spoofed` or `unverified`.
+IP-range bots (OpenAI) are checked against the published list. Reverse-DNS bots
+(Google, Bing, Apple, Yandex) are verified by a published list when one exists,
+otherwise by PTR plus forward confirmation; an IP with **no PTR record at all** is
+`spoofed`, a DNS timeout or server failure is `unverified`, and a private address
+(a log written behind a proxy) is `unverified`.
+
 ### `GET /api/logs` — list analyses
 ### `GET /api/logs/:id` — summary: per-bot hit counts, verified vs spoofed, status mix, crawl timeline
 ### `GET /api/logs/:id/hits` — paginated raw hits, filterable by `botKey`, `verified`, `status`, `path`
-### `GET /api/logs/:id/never-crawled?scanId=14` — URLs in a scan that appear zero times in the log
+### `GET /api/logs/:id/never-crawled?scanId=14` — URLs in a scan that appear zero times in the log (spoofed hits do not count as visits)
+### `DELETE /api/logs/:id` — deletes the analysis and its uploaded copy; a file analysed by path is never touched
 
 That last endpoint is the one worth building carefully: it joins simulated
 coverage against real crawler behaviour and is the most actionable output in the

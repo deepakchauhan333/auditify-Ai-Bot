@@ -174,9 +174,15 @@ describe('evidenceLine', () => {
   });
 
   it('drops empty values and collapses nested ones', () => {
-    expect(evidenceLine({ a: null, b: '', c: 0, d: { x: 1 } })).toBe('c: 0 · d: {"x":1}');
+    expect(evidenceLine({ a: null, b: '', c: 0, d: { x: 1 } })).toBe('c: 0 · d: x 1');
     expect(evidenceLine({})).toBe('');
     expect(evidenceLine(null)).toBe('');
+  });
+
+  it('writes nested evidence as words, never as JSON', () => {
+    const line = evidenceLine({ blockedFor: ['GPTBot', 'CCBot'], bots: [{ botKey: 'gptbot', httpStatus: 403 }], googlebotBlocked: false });
+    expect(line).toBe('blocked for: GPTBot, CCBot · bots: bot key gptbot, http status 403 · googlebot blocked: no');
+    expect(line).not.toMatch(/[{}"[]]/);
   });
 
   it('truncates rather than dumping a whole page into a table cell', () => {

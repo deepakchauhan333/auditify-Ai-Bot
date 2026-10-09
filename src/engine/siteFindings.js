@@ -43,6 +43,9 @@ function insertFinding(statement, scanId, urlId, code, definition, evidence) {
   });
 }
 
+/** Below this, "nothing links to it" says more about the URL list than the site. */
+const MIN_URLS_FOR_ORPHANS = 2;
+
 export function applySiteFindings(scanId, { config = getConfig(), definitions = SITE_FINDING_DEFS } = {}) {
   const db = getDb();
   const defs = definitions;
@@ -59,11 +62,19 @@ export function applySiteFindings(scanId, { config = getConfig(), definitions = 
   const run = db.transaction(() => {
     clear.run(scanId, ...SITE_FINDING_CODES);
 
+    // "Nothing links here" needs other pages that could have. With one URL
+    // every scan reported its only page as a high-severity orphan.
+    const graphSize = db.prepare('SELECT COUNT(*) AS n FROM url_graph WHERE scan_id = ?').get(scanId).n;
+    const orphanable = graphSize >= MIN_URLS_FOR_ORPHANS;
+
     // --- pages nothing links to -------------------------------------------
-    const orphans = db
+    // Sitemap-listed orphans are reported as SITEMAP_ORPHAN below, which says
+    // more; listing them here too made one page two findings.
+    const orphans = !orphanable ? [] : db
       .prepare(
         `SELECT g.url_id, g.outlinks FROM url_graph g
-         WHERE g.scan_id = ? AND g.inlinks = 0`,
+         LEFT JOIN url_results r ON r.url_id = g.url_id
+         WHERE g.scan_id = ? AND g.inlinks = 0 AND COALESCE(r.in_sitemap, 0) = 0`,
       )
       .all(scanId);
     for (const row of orphans) {
@@ -227,7 +238,7 @@ export function applySiteFindings(scanId, { config = getConfig(), definitions = 
     // --- in the sitemap, but nothing on the site links to it --------------
     // Distinct from ORPHAN_PAGE: the sitemap asserts the page matters, which
     // makes the missing internal link a contradiction rather than an oversight.
-    const sitemapOrphans = db
+    const sitemapOrphans = !orphanable ? [] : db
       .prepare(
         `SELECT g.url_id FROM url_graph g
          JOIN url_results r ON r.url_id = g.url_id

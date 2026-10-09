@@ -29,6 +29,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border-radius: var(--r-sm);
 }
 
+/* Component classes set `display`, which outranks the UA stylesheet's
+   `[hidden] { display: none }` — without this every toggled panel, bulk bar
+   and pager stays on screen no matter what `.hidden` says. */
+[hidden] { display: none !important; }
+
 code, kbd, pre, .mono { font-family: var(--font-mono); }
 
 .num { font-variant-numeric: tabular-nums; }

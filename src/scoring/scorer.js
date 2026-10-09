@@ -2,6 +2,7 @@ import { CHECKS } from '../checks/index.js';
 import { getWeights } from './weights.js';
 import { detectAll, PROBLEM_DEFS } from './problemDetector.js';
 import { getConfig } from '../config.js';
+import { isHtmlDocument, DOCUMENT_CHECKS } from './documentType.js';
 
 export const GRADE_BANDS = Object.freeze([
   { min: 90, grade: 'excellent' },
@@ -27,12 +28,13 @@ function runCategory(category, facts, config, checkResults) {
   const checks = [];
   let earned = 0;
   let max = 0;
+  const htmlDocument = isHtmlDocument(facts);
 
   for (const { id, points } of category.checks) {
     const fn = CHECKS[id];
     if (!fn) throw new Error(`weights.json references unknown check "${id}"`);
 
-    const result = fn(facts, config) ?? {};
+    const result = htmlDocument || DOCUMENT_CHECKS.has(id) ? fn(facts, config) ?? {} : { applicable: false };
     // A check whose input was never collected (quick mode does not render) is
     // excluded from the denominator rather than scored as a failure — otherwise
     // a quick scan would report every page as broken.

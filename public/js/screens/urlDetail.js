@@ -2,8 +2,9 @@ import { el, fmt, copyToClipboard } from '../util.js';
 import { api } from '../api.js';
 import { prefs } from '../store.js';
 import { openDrawer, collapsible } from '../components/drawer.js';
-import { scoreChip, problemBadge, botPill, parityBar, emptyState } from '../components/ui.js';
+import { scoreChip, botPill, parityBar, emptyState, problemHeading, evidenceList } from '../components/ui.js';
 import { notify, notifyError } from '../components/toast.js';
+import { GLOSSARY } from '../present.js';
 
 const OUTCOME_TONE = {
   ok: 'var(--ok)', divergent: 'var(--warn)', blind: 'var(--tier-raw)',
@@ -47,13 +48,15 @@ function verificationBadge(verdict) {
 
 function problemCard(problem) {
   const evidence = Object.keys(problem.evidence ?? {}).length
-    ? el('pre', { class: 'evidence mono', text: JSON.stringify(problem.evidence, null, 2) })
+    ? el('div', { class: 'task-section' }, [
+      el('div', { class: 'card-label', text: 'What we observed' }),
+      evidenceList(problem.evidence),
+    ])
     : null;
 
-  return el('article', { class: 'problem-card' }, [
+  return el('article', { class: `problem-card problem-card--${problem.advisory ? 'low' : problem.severity}` }, [
     el('div', { class: 'problem-head' }, [
-      problemBadge(problem.code, problem.advisory ? 'low' : problem.severity),
-      el('span', { class: 'problem-title', text: problem.title }),
+      problemHeading(problem),
       problem.verifyVerdict ? verificationBadge(problem.verifyVerdict) : null,
       el('span', {
         class: 'problem-points num dim',
@@ -110,7 +113,12 @@ function botTable(bots) {
       }),
     ]),
     el('td', { class: 'ta-right num', text: bot.httpStatus === null ? '—' : String(bot.httpStatus) }),
-    el('td', {}, [el('span', { class: 'outcome', style: `color:${OUTCOME_TONE[bot.outcome]}`, text: bot.outcome })]),
+    el('td', {}, [el('span', {
+      class: 'outcome',
+      style: `color:${OUTCOME_TONE[bot.outcome]}`,
+      title: GLOSSARY[bot.outcome] ?? null,
+      text: bot.outcome,
+    })]),
     el('td', { class: 'mono dim', text: bot.flags?.join(' ') || '—' }),
   ]));
 
@@ -118,9 +126,9 @@ function botTable(bots) {
     el('caption', { class: 'visually-hidden', text: 'Per-bot results for this URL' }),
     el('thead', {}, [el('tr', {}, [
       el('th', { scope: 'col' }, ['Bot']),
-      el('th', { scope: 'col' }, ['robots']),
+      el('th', { scope: 'col', title: 'What robots.txt says this bot may do with this URL' }, ['robots.txt']),
       el('th', { scope: 'col', class: 'ta-right' }, ['Status']),
-      el('th', { scope: 'col' }, ['Outcome']),
+      el('th', { scope: 'col', title: 'ok · blocked · blind · divergent · error — hover a value for its meaning' }, ['Outcome']),
       el('th', { scope: 'col' }, ['Flags']),
     ])]),
     el('tbody', {}, rows),
@@ -179,7 +187,7 @@ function linkSection(detail) {
       linkRow('Outbound links', fmt.int(graph.outlinks), 'internal links from this page'),
       linkRow('Unique anchor texts', fmt.int(graph.uniqueAnchors), 'how this page is described'),
       linkRow('Crawl depth', graph.crawlDepth === null ? 'unreachable' : String(graph.crawlDepth), 'clicks from an entry point'),
-      linkRow('Internal link score', fmt.num(graph.linkScore, 1), '0–100, relative to the strongest page'),
+      linkRow('Internal link score', fmt.num(graph.linkScore, 1), GLOSSARY.linkScore),
     ]),
 
     table('Linked from', detail.inlinks.slice(0, 20), [
@@ -312,6 +320,7 @@ async function showDiff(scanId, urlId, closeParent) {
 
 /** S5 — the URL detail drawer. Sections remember their open state. */
 export async function openUrlDrawer(scanId, urlId) {
+  const openedFrom = location.hash.split('?')[0];
   let detail;
   try {
     detail = await api.urlDetail(scanId, urlId);
@@ -319,6 +328,9 @@ export async function openUrlDrawer(scanId, urlId) {
     notifyError(err, 'Could not load that URL');
     return null;
   }
+  // Navigated away while the detail loaded: a drawer now would cover a screen
+  // it has nothing to do with.
+  if (location.hash.split('?')[0] !== openedFrom) return null;
 
   const header = el('div', { class: 'row' }, [
     scoreChip(detail.score, detail.blocked, { size: 36 }),
@@ -353,7 +365,7 @@ export async function openUrlDrawer(scanId, urlId) {
     }),
     collapsible({
       id: 'parity',
-      title: 'Content parity',
+      title: 'Content parity — raw HTML vs rendered page',
       prefs,
       children: [
         parityBar(detail.parity),

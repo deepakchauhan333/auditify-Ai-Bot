@@ -1,7 +1,7 @@
 import { el, fmt, createDisposer, copyToClipboard } from '../util.js';
 import { api } from '../api.js';
 import { prefs, setActiveScan } from '../store.js';
-import { problemBadge, emptyState, panel } from '../components/ui.js';
+import { emptyState, panel, evidenceList } from '../components/ui.js';
 import { notify, notifyError } from '../components/toast.js';
 
 const FILTERS = [
@@ -56,6 +56,9 @@ export async function actionPlanScreen({ params }) {
 
   let filter = 'all';
   let sort = 'priority';
+  // Collapsed by default: every task expanded made a ~38,000px page where the
+  // list of *what* to fix was lost under the detail of *how*.
+  const expanded = new Set();
 
   const list = el('div', { class: 'task-list' });
   const progressLine = el('p', { class: 'dim mono' });
@@ -103,50 +106,77 @@ export async function actionPlanScreen({ params }) {
       task.siteWide ? 'every URL' : `${fmt.int(task.urlCount)} of ${fmt.int(plan.urlTotal)} URLs`,
     ];
 
-    const card = el('article', { class: `task-card${isDone ? ' is-done' : ''}` }, [
-      el('header', {}, [
-        checkbox,
-        el('span', { class: 'task-rank', text: String(task.rank) }),
-        problemBadge(task.code, task.advisory ? 'low' : task.severity),
-        el('h3', { class: 'task-title', text: task.title }),
-        el('span', { class: 'task-tags dim mono', text: tags.join(' · ') }),
+    const bodyId = `task-body-${task.rank}`;
+    const isOpen = expanded.has(task.code);
+    const arrow = el('i', { class: 'collapsible-arrow', 'aria-hidden': 'true', text: isOpen ? '▾' : '▸' });
+    // The checkbox sits outside the toggle: a control nested in a button is
+    // unreachable for keyboard and screen-reader users.
+    const toggle = el('button', {
+      class: 'task-toggle',
+      type: 'button',
+      'aria-expanded': String(isOpen),
+      'aria-controls': bodyId,
+    }, [
+      arrow,
+      el('span', { class: 'task-rank', text: String(task.rank) }),
+      el('span', { class: 'task-title', text: task.title }),
+      el('span', { class: 'task-tags dim mono', text: tags.join(' · ') }),
+      el('span', { class: 'task-code mono dim', title: 'Check code', text: task.code }),
+    ]);
+
+    const body = el('div', { class: 'task-body', id: bodyId, hidden: !isOpen }, [
+      section('Why it matters', el('p', { text: task.why })),
+      task.cause ? section('Why it happens', el('p', { text: task.cause })) : null,
+      task.how.length
+        ? section('How to fix', el('ol', { class: 'task-steps' }, task.how.map(step => el('li', { text: step }))))
+        : section('How to fix', el('p', { text: task.fix })),
+      task.verify ? section('How to verify', el('code', { class: 'task-verify', text: task.verify })) : null,
+
+      task.sampleUrls.length
+        ? section('Affected URLs', el('ul', { class: 'task-urls mono' }, [
+          ...task.sampleUrls.map(sample => el('li', {}, [
+            el('a', { href: sample.url, target: '_blank', rel: 'noreferrer noopener', text: sample.url }),
+          ])),
+          task.urlCount > task.sampleUrls.length
+            ? el('li', { class: 'dim', text: `…and ${fmt.int(task.urlCount - task.sampleUrls.length)} more` })
+            : null,
+        ]))
+        : null,
+
+      Object.keys(task.evidence ?? {}).length
+        ? section('What we observed', evidenceList(task.evidence))
+        : null,
+
+      el('div', { class: 'task-actions' }, [
+        el('a', { class: 'btn btn--sm', href: task.searchUrl, target: '_blank', rel: 'noreferrer noopener' }, ['Search for guidance ↗']),
+        el('a', { class: 'btn btn--sm btn--ghost', href: `#/scans/${scanId}/urls?code=${encodeURIComponent(task.code)}` }, ['See all affected URLs']),
+        el('button', {
+          class: 'btn btn--sm btn--ghost',
+          onclick: async () => {
+            const copied = await copyToClipboard(taskMarkdown(task));
+            notify[copied ? 'ok' : 'error'](copied ? 'Task copied as Markdown' : 'Could not access the clipboard');
+          },
+        }, ['Copy this task']),
       ]),
+    ]);
 
-      el('div', { class: 'task-body' }, [
-        section('Why it matters', el('p', { text: task.why })),
-        task.cause ? section('Why it happens', el('p', { text: task.cause })) : null,
-        task.how.length
-          ? section('How to fix', el('ol', { class: 'task-steps' }, task.how.map(step => el('li', { text: step }))))
-          : section('How to fix', el('p', { text: task.fix })),
-        task.verify ? section('How to verify', el('code', { class: 'task-verify', text: task.verify })) : null,
+    toggle.addEventListener('click', () => {
+      const nowOpen = body.hidden;
+      body.hidden = !nowOpen;
+      toggle.setAttribute('aria-expanded', String(nowOpen));
+      arrow.textContent = nowOpen ? '▾' : '▸';
+      card.classList.toggle('is-open', nowOpen);
+      if (nowOpen) expanded.add(task.code);
+      else expanded.delete(task.code);
+    });
 
-        task.sampleUrls.length
-          ? section('Affected URLs', el('ul', { class: 'task-urls mono' }, [
-            ...task.sampleUrls.map(sample => el('li', {}, [
-              el('a', { href: sample.url, target: '_blank', rel: 'noreferrer noopener', text: sample.url }),
-            ])),
-            task.urlCount > task.sampleUrls.length
-              ? el('li', { class: 'dim', text: `…and ${fmt.int(task.urlCount - task.sampleUrls.length)} more` })
-              : null,
-          ]))
-          : null,
-
-        Object.keys(task.evidence ?? {}).length
-          ? section('What we observed', el('pre', { class: 'evidence mono', text: JSON.stringify(task.evidence, null, 2) }))
-          : null,
-
-        el('div', { class: 'task-actions' }, [
-          el('a', { class: 'btn btn--sm', href: task.searchUrl, target: '_blank', rel: 'noreferrer noopener' }, ['Search for guidance ↗']),
-          el('a', { class: 'btn btn--sm btn--ghost', href: `#/scans/${scanId}/urls?code=${encodeURIComponent(task.code)}` }, ['See all affected URLs']),
-          el('button', {
-            class: 'btn btn--sm btn--ghost',
-            onclick: async () => {
-              const copied = await copyToClipboard(taskMarkdown(task));
-              notify[copied ? 'ok' : 'error'](copied ? 'Task copied as Markdown' : 'Could not access the clipboard');
-            },
-          }, ['Copy this task']),
-        ]),
-      ]),
+    const card = el('article', {
+      class: `task-card task-card--${task.advisory ? 'low' : task.severity}${isDone ? ' is-done' : ''}${isOpen ? ' is-open' : ''}`,
+    }, [
+      // Accordion pattern: the heading holds the button, so the task list
+      // still reads as a list of headings to a screen reader.
+      el('header', {}, [checkbox, el('h3', { class: 'task-heading' }, [toggle])]),
+      body,
     ]);
     return card;
   }
@@ -197,9 +227,25 @@ export async function actionPlanScreen({ params }) {
     },
   }, [entry.label]));
 
+  const expandAll = el('button', {
+    class: 'btn btn--sm btn--ghost',
+    type: 'button',
+    onclick: () => {
+      const tasks = visibleTasks();
+      const allOpen = tasks.every(task => expanded.has(task.code));
+      for (const task of tasks) {
+        if (allOpen) expanded.delete(task.code);
+        else expanded.add(task.code);
+      }
+      expandAll.textContent = allOpen ? 'Expand all' : 'Collapse all';
+      render();
+    },
+  }, ['Expand all']);
+
   const filterBar = el('div', { class: 'filter-bar' }, [
     ...filterButtons,
     el('span', { class: 'spacer' }),
+    expandAll,
     el('select', {
       class: 'input input--sm',
       onchange: event => {
@@ -259,8 +305,8 @@ export function topFixesPanel(scanId, plan, { limit = 5 } = {}) {
     href: `#/scans/${scanId}/plan`,
   }, [
     el('span', { class: 'task-rank', text: String(task.rank) }),
-    problemBadge(task.code, task.advisory ? 'low' : task.severity),
-    el('span', { class: 'fix-title', text: task.title }),
+    el('span', { class: `sev-tag sev-tag--${task.advisory ? 'low' : task.severity}`, text: task.advisory ? 'advisory' : task.severity }),
+    el('span', { class: 'fix-title', title: `${task.title} (${task.code})`, text: task.title }),
     el('span', { class: 'fix-meta dim mono', text: task.siteWide ? 'every URL' : `${fmt.int(task.urlCount)} URLs` }),
     el('span', {
       class: 'fix-points mono num',

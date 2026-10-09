@@ -330,6 +330,16 @@ export function duplicateTitles(scanId) {
     .all(scanId);
 }
 
+export function duplicateMetaDescriptions(scanId) {
+  return getDb()
+    .prepare(
+      `SELECT meta_description, COUNT(*) AS n, group_concat(url_id) AS ids
+       FROM url_results WHERE scan_id = ? AND meta_description IS NOT NULL AND meta_description != ''
+       GROUP BY meta_description HAVING n > 1`,
+    )
+    .all(scanId);
+}
+
 export function duplicateH1s(scanId) {
   return getDb()
     .prepare(

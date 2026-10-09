@@ -1,4 +1,5 @@
 import { request } from 'undici';
+import { pipeline } from 'node:stream';
 import { createGunzip, createInflate, createBrotliDecompress } from 'node:zlib';
 import { getConfig } from '../config.js';
 import { classifyError, ERROR_CODES } from '../util/errors.js';
@@ -40,7 +41,14 @@ function decodeBody(buffer, contentType) {
 /** Reads at most `maxBodyBytes`, decompressing on the fly. Over-cap is a flag, not an error. */
 async function readBody(res, maxBodyBytes) {
   const decompressor = createDecompressor(res.headers['content-encoding']);
-  const stream = decompressor ? res.body.pipe(decompressor) : res.body;
+  // pipeline, not pipe: pipe() leaves the source's 'error' unlistened, and undici
+  // emits one when a body is destroyed early or reset mid-read. Unhandled, that
+  // takes down the whole server — every running scan included.
+  const stream = decompressor
+    ? pipeline(res.body, decompressor, err => {
+      if (err) logger.debug({ err: err.message }, 'compressed body stream closed early');
+    })
+    : res.body;
   const chunks = [];
   let bytes = 0;
   let truncated = false;

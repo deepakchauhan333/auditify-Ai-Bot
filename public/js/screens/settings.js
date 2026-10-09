@@ -45,13 +45,16 @@ export async function settingsScreen() {
     }
   }
 
+  /** Resolves true once the server has accepted the change. */
   async function patchConfig(patch) {
     try {
       const result = await api.saveSettings(patch);
       settings = { ...settings, config: result.config };
       notify.ok('Settings saved');
+      return true;
     } catch (err) {
       notifyError(err, 'Could not save settings');
+      return false;
     }
   }
 
@@ -60,7 +63,14 @@ export async function settingsScreen() {
     const current = settings.config[group][key];
     const fallback = settings.defaults[group][key];
     const input = el('input', { class: 'input input--sm', type: 'number', min, max, step, value: String(current) });
-    disposer.listen(input, 'change', () => patchConfig({ [group]: { [key]: Number(input.value) } }));
+    // A rejected save (a running scan freezes the engine config — 409) must
+    // leave the field showing what is actually saved, not what was typed.
+    const showSaved = () => {
+      input.value = String(settings.config[group][key]);
+    };
+    disposer.listen(input, 'change', async () => {
+      if (!(await patchConfig({ [group]: { [key]: Number(input.value) } }))) showSaved();
+    });
 
     return el('label', { class: 'setting' }, [
       el('span', { class: 'setting-label', text: label }),
@@ -69,9 +79,9 @@ export async function settingsScreen() {
       el('button', {
         class: 'chip-link',
         type: 'button',
-        onclick: () => {
-          input.value = String(fallback);
-          patchConfig({ [group]: { [key]: fallback } });
+        onclick: async () => {
+          if (await patchConfig({ [group]: { [key]: fallback } })) input.value = String(fallback);
+          else showSaved();
         },
       }, ['reset']),
     ]);
@@ -80,7 +90,9 @@ export async function settingsScreen() {
   function toggleField(label, path, hint) {
     const [group, key] = path.split('.');
     const input = el('input', { type: 'checkbox', checked: settings.config[group][key] });
-    disposer.listen(input, 'change', () => patchConfig({ [group]: { [key]: input.checked } }));
+    disposer.listen(input, 'change', async () => {
+      if (!(await patchConfig({ [group]: { [key]: input.checked } }))) input.checked = !!settings.config[group][key];
+    });
     return el('label', { class: 'setting setting--toggle' }, [
       input,
       el('span', { class: 'setting-label', text: label }),

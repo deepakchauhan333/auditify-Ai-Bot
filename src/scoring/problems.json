@@ -3,9 +3,9 @@
     "severity": "critical",
     "category": "access",
     "effort": "low",
-    "impact": "The page cannot be crawled at all by the affected bots.",
-    "title": "robots.txt blocks this URL",
-    "why": "The bot never requests the page. Nothing else on the page matters until this is fixed — it cannot be crawled, so it cannot be indexed or cited.",
+    "impact": "Search engines named in the evidence cannot crawl the page, so it cannot be indexed.",
+    "title": "robots.txt blocks search engines from this URL",
+    "why": "The search engine never requests the page. Until this is fixed it cannot be crawled, so it cannot be indexed or ranked, whatever else is on the page.",
     "cause": "A Disallow rule in robots.txt matches this path for that crawler's group. Often a broad rule such as `Disallow: /` left over from a staging environment, or a deliberate block that nobody revisited.",
     "fix": "Remove or narrow the Disallow rule, or add a more specific Allow rule above it.",
     "how": [
@@ -17,6 +17,24 @@
     ],
     "verify": "Fetch /robots.txt and check the group for that user agent, or use Search Console's robots.txt report for Google's crawlers.",
     "searchQuery": "robots.txt disallow rule blocking crawler how to fix"
+  },
+  "AI_CRAWLERS_BLOCKED": {
+    "severity": "medium",
+    "category": "access",
+    "effort": "low",
+    "impact": "The AI or social crawlers named in the evidence will not fetch this page. Search engines are unaffected.",
+    "title": "robots.txt blocks some AI or social crawlers",
+    "why": "Blocking AI training crawlers (GPTBot, ClaudeBot, CCBot, Google-Extended) is often a deliberate choice and costs nothing in search. Blocking the crawlers that build AI answers and live lookups (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User) removes the page from those assistants' answers. Blocking social crawlers breaks link previews.",
+    "cause": "A User-agent group for these bots, or a wildcard group they fall back to, has a Disallow rule matching this path.",
+    "fix": "Keep the block if it is intended. Otherwise remove or narrow the rule for the bots you want to allow.",
+    "how": [
+      "Read the bot names in the evidence and decide which ones you actually want to keep out.",
+      "In robots.txt, give answer and live-fetch crawlers their own group with Allow: / if training should stay blocked but AI answers should not.",
+      "Remember the longest matching rule wins, and a bot named in its own group ignores the * group entirely.",
+      "Re-scan and check the bot matrix: only the bots you meant to block should show as blocked."
+    ],
+    "verify": "Fetch /robots.txt and read the group that applies to each named bot.",
+    "searchQuery": "robots.txt allow OAI-SearchBot block GPTBot"
   },
   "NOINDEX": {
     "severity": "critical",
@@ -493,6 +511,24 @@
     ],
     "verify": "curl <url> | grep -o '<h1[^>]*>[^<]*' on two affected URLs.",
     "searchQuery": "duplicate H1 across pages SEO unique heading per page"
+  },
+  "DUPLICATE_META_DESC": {
+    "severity": "low",
+    "category": "content",
+    "effort": "low",
+    "impact": "Search results for these pages show the same snippet, so searchers cannot tell them apart.",
+    "title": "Meta description shared with other pages",
+    "why": "The description is what search engines usually show under the title. When several pages share one, they look interchangeable in results, and search engines are more likely to rewrite the snippet themselves.",
+    "cause": "A template or CMS default fills in one description for many pages, or pages were cloned without editing it.",
+    "fix": "Write a description for each page that says what is specific to it.",
+    "how": [
+      "Open the pages listed under \"shared with\" for this description.",
+      "Write 120–160 characters per page summarising what that page offers that the others do not.",
+      "If the pages really are interchangeable, consider whether they should be one page with a canonical.",
+      "Re-scan to confirm each page has its own description."
+    ],
+    "verify": "View source on each page and compare the meta name=\"description\" values.",
+    "searchQuery": "duplicate meta descriptions seo fix"
   },
   "MIXED_CONTENT": {
     "severity": "medium",

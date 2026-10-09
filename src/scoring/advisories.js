@@ -18,6 +18,9 @@ import { CONTENT_CHECKS } from './checks/content.js';
 
 const HEADING_LEVELS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
 
+/** Mirrors SOCIAL_PREVIEW_BROKEN's "no Open Graph" test, so the two never overlap. */
+const hasAnyOpenGraph = og => !!(og.title || og.image);
+
 /** Language tags that are valid per BCP 47 but are almost always a template default. */
 const PLACEHOLDER_LANGS = new Set(['en-us-x-default', 'xx', 'zz']);
 
@@ -115,13 +118,15 @@ const ADVISORIES = [
     code: 'NO_OG_IMAGE',
     detect: facts => {
       const og = facts.raw?.og ?? {};
-      if (og.image) return null;
+      // With no Open Graph tags at all SOCIAL_PREVIEW_BROKEN already reports
+      // the page; listing the image and the card on top made one gap three.
+      if (og.image || !hasAnyOpenGraph(og)) return null;
       return { hasOgTitle: !!og.title, hasOgDescription: !!og.description };
     },
   },
   {
     code: 'NO_TWITTER_CARD',
-    detect: facts => (facts.raw?.twitter?.card ? null : {}),
+    detect: facts => (facts.raw?.twitter?.card || !hasAnyOpenGraph(facts.raw?.og ?? {}) ? null : {}),
   },
   {
     code: 'NO_BREADCRUMB_SCHEMA',
@@ -148,9 +153,12 @@ const ADVISORIES = [
   {
     code: 'SLOW_RENDER',
     detect: (facts, config) => {
-      const total = facts.timing?.totalMs;
-      if (!facts.render?.attempted || !total) return null;
-      return total > config.scoring.slowRenderMs ? { totalMs: total, threshold: config.scoring.slowRenderMs } : null;
+      // The page's own navigation, not totalMs: that includes this tool's wait
+      // for a free browser page and its settle delay. Facts stored before
+      // navigationMs existed fall back to the browser's load event.
+      const elapsed = facts.timing?.navigationMs ?? facts.timing?.loadMs;
+      if (!facts.render?.attempted || !elapsed) return null;
+      return elapsed > config.scoring.slowRenderMs ? { navigationMs: elapsed, threshold: config.scoring.slowRenderMs } : null;
     },
   },
   {

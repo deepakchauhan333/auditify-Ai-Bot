@@ -3,13 +3,17 @@ import { api } from './api.js';
 import { createRouter } from './router.js';
 import { appStore, setActiveScan, prefs } from './store.js';
 import { connectScanStream } from './sse.js';
-import { notify, notifyError } from './components/toast.js';
+import { notifyError, clearToasts } from './components/toast.js';
+import { closeAllDrawers } from './components/drawer.js';
+import { syncTokensFromCss } from './tokens.js';
 
 import { dashboardScreen } from './screens/dashboard.js';
 import { newScanScreen } from './screens/newScan.js';
 import { progressScreen } from './screens/progress.js';
 import { explorerScreen } from './screens/explorer.js';
+import { dataScreen } from './screens/data.js';
 import { botMatrixScreen } from './screens/botMatrix.js';
+import { aiVisibilityScreen } from './screens/aiVisibility.js';
 import { problemsScreen } from './screens/problems.js';
 import { issuesScreen } from './screens/issues.js';
 import { reportsScreen } from './screens/reports.js';
@@ -20,12 +24,15 @@ import { actionPlanScreen } from './screens/actionPlan.js';
 import { loginScreen } from './screens/login.js';
 import { libraryScreen } from './screens/library.js';
 import { structureScreen } from './screens/structure.js';
+import { notFoundScreen } from './screens/notFound.js';
 
 const NAV = [
   { label: 'Dashboard', icon: '▤', href: scanId => (scanId ? `#/scans/${scanId}` : '#/scans'), match: /^\/scans\/\d+$/ },
   { label: 'New scan', icon: '＋', href: () => '#/new', match: /^\/new$/ },
   { label: 'Scans', icon: '≡', href: () => '#/scans', match: /^\/scans$/ },
   { label: 'URL explorer', icon: '⌕', href: scanId => (scanId ? `#/scans/${scanId}/urls` : '#/scans'), match: /^\/scans\/\d+\/urls$/ },
+  { label: 'Data', icon: '▥', href: scanId => (scanId ? `#/scans/${scanId}/data` : '#/scans'), match: /^\/scans\/\d+\/data(\/[^/]+)?$/ },
+  { label: 'AI visibility', icon: '◎', href: scanId => (scanId ? `#/scans/${scanId}/ai` : '#/scans'), match: /^\/scans\/\d+\/ai$/ },
   { label: 'Bot matrix', icon: '▦', href: scanId => (scanId ? `#/scans/${scanId}/matrix` : '#/scans'), match: /^\/scans\/\d+\/matrix$/ },
   { label: 'Site structure', icon: '⌗', href: scanId => (scanId ? `#/scans/${scanId}/structure` : '#/scans'), match: /^\/scans\/\d+\/structure$/ },
   { label: 'Action plan', icon: '✓', href: scanId => (scanId ? `#/scans/${scanId}/plan` : '#/scans'), match: /^\/scans\/\d+\/plan$/ },
@@ -40,6 +47,8 @@ const NAV = [
 const SHORTCUTS = [
   ['g d', 'Go to dashboard'],
   ['g u', 'Go to URL explorer'],
+  ['g t', 'Go to data tabs'],
+  ['g a', 'Go to AI visibility'],
   ['g b', 'Go to bot matrix'],
   ['g p', 'Go to action plan'],
   ['g s', 'Go to site structure'],
@@ -47,9 +56,14 @@ const SHORTCUTS = [
   ['/', 'Focus search'],
   ['j / k', 'Next / previous row'],
   ['Enter', 'Open the focused row'],
-  ['Esc', 'Close the drawer'],
+  ['Esc', 'Close the drawer or this help'],
   ['?', 'This help'],
 ];
+
+// Before any screen renders, so the first chart and score chip already use the
+// active theme's palette rather than the default dark one.
+const rootStyle = getComputedStyle(document.documentElement);
+syncTokensFromCss(name => rootStyle.getPropertyValue(name));
 
 const view = document.getElementById('view');
 const nav = document.getElementById('nav');
@@ -59,7 +73,14 @@ const sidebarFoot = document.getElementById('sidebar-foot');
 
 const router = createRouter({
   mount: view,
-  fallback: { screen: scansScreen },
+  fallback: { screen: notFoundScreen },
+  onRouteChange: () => {
+    closeAllDrawers();
+    document.getElementById('shortcut-overlay')?.remove();
+    // Errors persist until dismissed; ones about the screen being left would
+    // otherwise pile up across every screen visited.
+    clearToasts({ level: 'error' });
+  },
   routes: [
     { path: '/', screen: scansScreen },
     { path: '/new', screen: newScanScreen },
@@ -67,7 +88,10 @@ const router = createRouter({
     { path: '/scans/:id', screen: dashboardScreen },
     { path: '/scans/:id/progress', screen: progressScreen },
     { path: '/scans/:id/urls', screen: explorerScreen },
+    { path: '/scans/:id/data', screen: dataScreen },
+    { path: '/scans/:id/data/:tab', screen: dataScreen },
     { path: '/scans/:id/matrix', screen: botMatrixScreen },
+    { path: '/scans/:id/ai', screen: aiVisibilityScreen },
     { path: '/scans/:id/structure', screen: structureScreen },
     { path: '/scans/:id/plan', screen: actionPlanScreen },
     { path: '/scans/:id/issues', screen: issuesScreen },
@@ -112,10 +136,18 @@ function renderBreadcrumb(path, params) {
 
 /**
  * Live indicator, present on every screen so a running scan is never lost track
- * of. It re-subscribes when the active scan changes.
+ * of. With one active scan it streams that scan's progress; with several it
+ * says how many and links to the list — following "the first one" flipped
+ * between scans on every poll.
  */
 let liveStream = null;
 let liveScanId = null;
+
+function stopLiveStream() {
+  liveStream?.close();
+  liveStream = null;
+  liveScanId = null;
+}
 
 function renderLive(state) {
   clear(liveIndicator);
@@ -128,51 +160,83 @@ function renderLive(state) {
     el('a', {
       class: 'live-text mono',
       href: `#/scans/${state.scanId}/progress`,
-      text: `${fmt.int(state.done)} / ${fmt.int(state.total)} · ${fmt.num(state.pct, 0)}%`,
+      title: state.paused ? 'Paused — open to resume' : 'Open live progress',
+      text: `${state.paused ? 'paused · ' : ''}${fmt.int(state.done)} / ${fmt.int(state.total)} · ${fmt.num(state.pct, 0)}%`,
     }),
     el('span', { class: 'progress progress--mini' }, [el('i', { style: `width:${state.pct}%` })]),
   );
 }
 
+function renderLiveMany(runningCount, pausedCount) {
+  clear(liveIndicator);
+  const parts = [`${runningCount} scan${runningCount === 1 ? '' : 's'} running`];
+  if (pausedCount) parts.push(`${pausedCount} paused`);
+  liveIndicator.append(
+    el('span', { class: `live-dot${runningCount ? '' : ' is-paused'}` }),
+    el('a', { class: 'live-text mono', href: '#/scans', title: 'Open the scans list', text: parts.join(' · ') }),
+  );
+}
+
+const pctOf = (done, total) => (total ? (done / total) * 100 : 0);
+
 async function watchRunningScan() {
-  let running = null;
+  let running;
+  let paused;
   try {
-    running = (await api.scans({ status: 'running', limit: 1 })).items[0]
-      ?? (await api.scans({ status: 'paused', limit: 1 })).items[0]
-      ?? null;
-  } catch {
+    [running, paused] = await Promise.all([
+      api.scans({ status: 'running', limit: 1 }),
+      api.scans({ status: 'paused', limit: 1 }),
+    ]);
+  } catch (err) {
+    // The footer already reports an unreachable server; keep the last state.
     return;
   }
 
-  if (!running) {
-    if (liveStream) {
-      liveStream.close();
-      liveStream = null;
-      liveScanId = null;
-    }
+  const activeCount = running.total + paused.total;
+  if (!activeCount) {
+    stopLiveStream();
     renderLive(null);
     return;
   }
-  if (liveScanId === running.id) return;
+  if (activeCount > 1) {
+    stopLiveStream();
+    renderLiveMany(running.total, paused.total);
+    return;
+  }
 
-  liveStream?.close();
-  liveScanId = running.id;
-  renderLive({ scanId: running.id, done: running.urlDone, total: running.urlTotal, pct: running.urlTotal ? (running.urlDone / running.urlTotal) * 100 : 0, paused: running.status === 'paused' });
+  const scan = running.items[0] ?? paused.items[0];
+  if (liveScanId === scan.id) return;
 
-  liveStream = connectScanStream(running.id, {
+  stopLiveStream();
+  liveScanId = scan.id;
+  const isPaused = scan.status === 'paused';
+  let total = scan.urlTotal;
+  renderLive({ scanId: scan.id, done: scan.urlDone, total, pct: pctOf(scan.urlDone, total), paused: isPaused });
+
+  // Only live progress matters here. Connecting from id 0 replayed the scan's
+  // whole stored history (up to a thousand events) on every page load.
+  let afterId = 0;
+  try {
+    afterId = (await api.events(scan.id, 1)).items.at(-1)?.id ?? 0;
+  } catch (err) {
+    afterId = 0;
+  }
+  // Another poll may have switched scans while the latest id was loading.
+  if (liveScanId !== scan.id) return;
+
+  liveStream = connectScanStream(scan.id, {
     onEvent(name, data) {
       if (name === 'scan:progress') {
-        renderLive({ scanId: running.id, done: data.done, total: data.total, pct: data.pct, paused: false });
+        total = data.total;
+        renderLive({ scanId: scan.id, done: data.done, total, pct: data.pct, paused: false });
       }
-      if (name === 'scan:paused') renderLive({ scanId: running.id, done: data.done, total: running.urlTotal, pct: 0, paused: true });
-      if (name === 'scan:finished' || name === 'scan:cancelled') {
-        liveStream?.close();
-        liveStream = null;
-        liveScanId = null;
+      if (name === 'scan:paused') renderLive({ scanId: scan.id, done: data.done, total, pct: pctOf(data.done, total), paused: true });
+      if (name === 'scan:finished' || name === 'scan:cancelled' || name === 'scan:error') {
+        stopLiveStream();
         renderLive(null);
       }
     },
-  });
+  }, { afterId });
 }
 
 async function renderFooter() {
@@ -216,6 +280,13 @@ function showShortcuts() {
 let chordPending = false;
 
 function handleShortcuts(event) {
+  const overlay = document.getElementById('shortcut-overlay');
+  if (overlay && event.key === 'Escape') {
+    event.preventDefault();
+    overlay.remove();
+    return;
+  }
+
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -226,6 +297,8 @@ function handleShortcuts(event) {
     chordPending = false;
     if (event.key === 'd' && scanId) router.navigate(`/scans/${scanId}`);
     if (event.key === 'u' && scanId) router.navigate(`/scans/${scanId}/urls`);
+    if (event.key === 't' && scanId) router.navigate(`/scans/${scanId}/data`);
+    if (event.key === 'a' && scanId) router.navigate(`/scans/${scanId}/ai`);
     if (event.key === 'b' && scanId) router.navigate(`/scans/${scanId}/matrix`);
     if (event.key === 'p' && scanId) router.navigate(`/scans/${scanId}/plan`);
     if (event.key === 's' && scanId) router.navigate(`/scans/${scanId}/structure`);

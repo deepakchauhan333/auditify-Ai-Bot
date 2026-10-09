@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getConfig, saveOverrides, mergeConfig } from '../../config.js';
+import { getConfig, getFileConfig, saveOverrides, mergeConfig } from '../../config.js';
 import { getMe, sendMessage, escapeHtml } from '../../integrations/telegram.js';
 import { postScan } from '../../integrations/telegramBot.js';
 import { buildScanPost } from '../../integrations/telegramReport.js';
@@ -46,7 +46,7 @@ integrationsRouter.put('/telegram', (req, res) => {
     patch.allowedChatIds = body.allowedChatIds.map(String).filter(Boolean);
   }
 
-  saveOverrides(mergeConfig(getConfig(), { telegram: patch }));
+  saveOverrides(mergeConfig(getFileConfig(), { telegram: patch }));
   res.json(publicTelegramSettings());
 });
 

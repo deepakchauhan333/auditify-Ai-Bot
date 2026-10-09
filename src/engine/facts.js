@@ -78,6 +78,7 @@ export function buildFacts({
       ttfbMs: rawResult.ttfbMs ?? null,
       domReadyMs: renderResult?.timing?.domReadyMs ?? null,
       loadMs: renderResult?.timing?.loadMs ?? null,
+      navigationMs: renderResult?.timing?.navigationMs ?? null,
       totalMs: renderResult?.timing?.totalMs ?? rawResult.totalMs ?? null,
     },
 
