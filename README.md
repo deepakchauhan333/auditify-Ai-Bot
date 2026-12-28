@@ -1,4 +1,4 @@
-# Rillex Bot Vision
+# auditify-Ai-Bot
 
 Test any URL against 38 search-engine, AI, and social bot identities. Find out
 exactly what each bot can and cannot see — scored 0–100, with a fixable problem
